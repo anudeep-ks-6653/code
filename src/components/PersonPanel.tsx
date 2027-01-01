@@ -11,7 +11,7 @@ import {
 } from "@/actions/people";
 import type { ParentType } from "@/db/schema";
 import type { ActionResult } from "@/lib/result";
-import type { ChartPerson } from "@/lib/tree";
+import { inLawLabel, inLawsOf, type ChartPerson } from "@/lib/tree";
 import PersonFieldsForm, { type Fields } from "./PersonFieldsForm";
 import SiblingOrder from "./SiblingOrder";
 
@@ -61,7 +61,7 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
           This person was removed. They are shown as “Unknown” so the tree stays connected.
           {isAdmin && " Restore them from the Removed page."}
         </p>
-        <RelativeLists person={person} name={name} spouseLabel={spouseLabel} onSelect={onSelect} />
+        <RelativeLists person={person} byId={byId} name={name} spouseLabel={spouseLabel} onSelect={onSelect} />
       </div>
     );
   }
@@ -99,6 +99,7 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
           )}
           <RelativeLists
             person={person}
+            byId={byId}
             name={name}
             spouseLabel={spouseLabel}
             onSelect={onSelect}
@@ -201,17 +202,22 @@ type AdminLinkActions = {
 
 function RelativeLists({
   person,
+  byId,
   name,
   spouseLabel,
   onSelect,
   admin,
 }: {
   person: ChartPerson;
+  byId: Map<string, ChartPerson>;
   name: (id: string) => string;
   spouseLabel: (id: string) => string;
   onSelect: (id: string) => void;
   admin?: AdminLinkActions;
 }) {
+  // Derived from what's shown in the tree (removed people are left out).
+  const inLaws = inLawsOf(person.id, byId);
+  const inLawKind = new Map(inLaws.map((x) => [x.id, x.kind]));
   const section = (title: string, ids: string[], render: (id: string) => React.ReactNode) =>
     ids.length > 0 && (
       <>
@@ -277,6 +283,16 @@ function RelativeLists({
       ))}
       {section("Children", person.rels.children, (id) =>
         admin ? unlink(() => admin.unlinkChild(id), `Unlink child ${name(id)}`) : null,
+      )}
+      {section(
+        "In-laws",
+        inLaws.map((x) => x.id),
+        (id) => (
+          <span className="muted">
+            {" "}
+            ({inLawLabel(inLawKind.get(id)!, byId.get(id)?.data.gender ?? "U")})
+          </span>
+        ),
       )}
     </>
   );

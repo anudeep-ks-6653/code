@@ -315,3 +315,73 @@ export function checkNewParentLink(
   if (isAncestor(childId, parentId, parentsOf)) return "That would make someone their own ancestor.";
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// In-laws (for the person panel)
+// ---------------------------------------------------------------------------
+
+export type InLawKind = "parent" | "child" | "sibling";
+export type InLaw = { id: string; kind: InLawKind };
+
+const IN_LAW_WORDS: Record<InLawKind, Record<Gender, string>> = {
+  parent: { M: "father-in-law", F: "mother-in-law", U: "parent-in-law" },
+  child: { M: "son-in-law", F: "daughter-in-law", U: "child-in-law" },
+  sibling: { M: "brother-in-law", F: "sister-in-law", U: "sibling-in-law" },
+};
+
+export function inLawLabel(kind: InLawKind, gender: Gender) {
+  return IN_LAW_WORDS[kind][gender];
+}
+
+/** People sharing at least one parent with `personId` (half-siblings included). */
+export function siblingsOf(personId: string, byId: Map<string, ChartPerson>): string[] {
+  const person = byId.get(personId);
+  if (!person) return [];
+  const out = new Set<string>();
+  for (const parentId of person.rels.parents) {
+    for (const childId of byId.get(parentId)?.rels.children ?? []) {
+      if (childId !== personId) out.add(childId);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Parents-in-law (spouse's parents), children-in-law (children's spouses) and
+ * siblings-in-law (spouse's siblings and siblings' spouses). Each person appears
+ * once, under the closest kind, and "Unknown" placeholders are left out.
+ */
+export function inLawsOf(personId: string, byId: Map<string, ChartPerson>): InLaw[] {
+  const person = byId.get(personId);
+  if (!person) return [];
+  const exclude = new Set([
+    personId,
+    ...person.rels.parents,
+    ...person.rels.spouses,
+    ...person.rels.children,
+  ]);
+  const result = new Map<string, InLawKind>();
+  const add = (id: string, kind: InLawKind) => {
+    const p = byId.get(id);
+    if (!p || p.data.placeholder || exclude.has(id) || result.has(id)) return;
+    result.set(id, kind);
+  };
+
+  for (const spouseId of person.rels.spouses) {
+    byId.get(spouseId)?.rels.parents.forEach((id) => add(id, "parent"));
+  }
+  for (const childId of person.rels.children) {
+    byId.get(childId)?.rels.spouses.forEach((id) => add(id, "child"));
+  }
+  for (const spouseId of person.rels.spouses) {
+    siblingsOf(spouseId, byId).forEach((id) => add(id, "sibling"));
+  }
+  for (const siblingId of siblingsOf(personId, byId)) {
+    byId.get(siblingId)?.rels.spouses.forEach((id) => add(id, "sibling"));
+  }
+
+  const order: Record<InLawKind, number> = { parent: 0, sibling: 1, child: 2 };
+  return [...result.entries()]
+    .map(([id, kind]) => ({ id, kind }))
+    .sort((a, b) => order[a.kind] - order[b.kind] || byId.get(a.id)!.data.name.localeCompare(byId.get(b.id)!.data.name));
+}

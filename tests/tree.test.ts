@@ -58,3 +58,25 @@ test("children are listed in sibling order; half-siblings keep their parents", (
   assert.deepEqual(dad.rels.children, ["y", "x"]);
   assert.deepEqual(data.find((d) => d.id === "y")!.rels.parents.sort(), ["dad", "m2"]);
 });
+
+test("in-laws: spouse's parents and siblings, children's spouses, siblings' spouses", async () => {
+  const { inLawsOf, inLawLabel } = await import("../src/lib/tree");
+  const people = [
+    p("me"), p("wife", { gender: "F" }), p("fil", { gender: "M" }), p("mil", { gender: "F" }),
+    p("wifeBro", { gender: "M" }), p("son", { gender: "M" }), p("dil", { gender: "F" }),
+    p("mySis", { gender: "F" }), p("sisHusband", { gender: "M" }), p("myDad", { gender: "M" }),
+  ];
+  const links = [
+    L("fil", "wife"), L("mil", "wife"), L("fil", "wifeBro"), L("mil", "wifeBro"),
+    L("me", "son"), L("wife", "son"), L("myDad", "me"), L("myDad", "mySis"),
+  ];
+  const partners = [S("me", "wife"), S("fil", "mil"), S("son", "dil"), S("mySis", "sisHusband")];
+  const data = buildChartData(people, links, partners);
+  const byId = new Map(data.map((d) => [d.id, d]));
+  const got = inLawsOf("me", byId).map((x) => `${x.id}:${inLawLabel(x.kind, byId.get(x.id)!.data.gender)}`);
+  assert.deepEqual(got, [
+    "fil:father-in-law", "mil:mother-in-law",
+    "sisHusband:brother-in-law", "wifeBro:brother-in-law",
+    "dil:daughter-in-law",
+  ]);
+});
