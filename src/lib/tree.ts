@@ -1,0 +1,317 @@
+/**
+ * Pure tree logic shared by the server (and tests): turns database rows into the
+ * format family-chart expects, works out generations and "Unknown" placeholders.
+ */
+import type { Gender, ParentType } from "@/db/schema";
+
+export type PersonRow = {
+  id: string;
+  name: string;
+  gender: Gender;
+  deceased: boolean;
+  siblingOrder: number;
+  deletedAt: Date | null;
+  version: number;
+};
+export type LinkRow = { parentId: string; childId: string; type: ParentType };
+export type PartnerRow = { personAId: string; personBId: string };
+
+export type ChartPerson = {
+  id: string;
+  data: {
+    gender: Gender;
+    name: string;
+    deceased: boolean;
+    generation: number;
+    siblingOrder: number;
+    version: number;
+    /** True for a removed person kept as "Unknown" so the tree doesn't split. */
+    placeholder: boolean;
+    /** Relationship type to each parent, keyed by parent id. */
+    parentTypes: Record<string, ParentType>;
+  };
+  rels: { parents: string[]; spouses: string[]; children: string[] };
+};
+
+export const GENERATION_COLOURS = ["#CFE2FF", "#D4EDDA", "#FFE5B4", "#E5D4F5", "#F8D7E3"] as const;
+export const DECEASED_COLOUR = "#BDBDBD";
+
+export function generationColour(generation: number) {
+  return GENERATION_COLOURS[(Math.max(1, generation) - 1) % GENERATION_COLOURS.length];
+}
+
+/** Partners are stored once, smallest id first. */
+export function orderPair(a: string, b: string): [string, string] {
+  return a < b ? [a, b] : [b, a];
+}
+
+// ---------------------------------------------------------------------------
+// Placeholders
+// ---------------------------------------------------------------------------
+
+/**
+ * A removed person stays in the chart as "Unknown" when they connect people who
+ * would otherwise fall into separate trees (e.g. a removed middle generation).
+ * Connected groups of removed people are kept or dropped together.
+ */
+export function findPlaceholders(people: PersonRow[], links: LinkRow[], partners: PartnerRow[]): Set<string> {
+  const removed = new Set(people.filter((p) => p.deletedAt).map((p) => p.id));
+  if (removed.size === 0) return new Set();
+
+  const adj = new Map<string, string[]>();
+  const add = (a: string, b: string) => {
+    if (!adj.has(a)) adj.set(a, []);
+    if (!adj.has(b)) adj.set(b, []);
+    adj.get(a)!.push(b);
+    adj.get(b)!.push(a);
+  };
+  links.forEach((l) => add(l.parentId, l.childId));
+  partners.forEach((p) => add(p.personAId, p.personBId));
+
+  // Label components of the active-only graph.
+  const activeComponent = new Map<string, number>();
+  let label = 0;
+  for (const p of people) {
+    if (removed.has(p.id) || activeComponent.has(p.id)) continue;
+    const stack = [p.id];
+    activeComponent.set(p.id, label);
+    while (stack.length) {
+      const cur = stack.pop()!;
+      for (const n of adj.get(cur) ?? []) {
+        if (removed.has(n) || activeComponent.has(n)) continue;
+        activeComponent.set(n, label);
+        stack.push(n);
+      }
+    }
+    label++;
+  }
+
+  // For each cluster of removed people, see how many active components it touches.
+  const keep = new Set<string>();
+  const seen = new Set<string>();
+  for (const id of removed) {
+    if (seen.has(id)) continue;
+    const cluster: string[] = [];
+    const touched = new Set<number>();
+    const stack = [id];
+    seen.add(id);
+    while (stack.length) {
+      const cur = stack.pop()!;
+      cluster.push(cur);
+      for (const n of adj.get(cur) ?? []) {
+        if (removed.has(n)) {
+          if (!seen.has(n)) {
+            seen.add(n);
+            stack.push(n);
+          }
+        } else if (activeComponent.has(n)) {
+          touched.add(activeComponent.get(n)!);
+        }
+      }
+    }
+    if (touched.size >= 2) cluster.forEach((c) => keep.add(c));
+  }
+  return keep;
+}
+
+// ---------------------------------------------------------------------------
+// Generations
+// ---------------------------------------------------------------------------
+
+/**
+ * Children sit one level below their parents and partners share a level.
+ * Partners are merged into groups, levels are the longest path from the oldest
+ * ancestors, then childless-of-parents groups (e.g. in-laws' parents) are pulled
+ * down to sit just above their children. Returns generation numbers from 1.
+ */
+export function computeGenerations(ids: string[], links: LinkRow[], partners: PartnerRow[]): Map<string, number> {
+  const idSet = new Set(ids);
+  const parentOf = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parentOf.get(r)! !== r) r = parentOf.get(r)!;
+    let c = x;
+    while (parentOf.get(c)! !== r) {
+      const n = parentOf.get(c)!;
+      parentOf.set(c, r);
+      c = n;
+    }
+    return r;
+  };
+  ids.forEach((id) => parentOf.set(id, id));
+  for (const p of partners) {
+    if (!idSet.has(p.personAId) || !idSet.has(p.personBId)) continue;
+    const a = find(p.personAId);
+    const b = find(p.personBId);
+    if (a !== b) parentOf.set(a, b);
+  }
+
+  const groups = new Set(ids.map(find));
+  const children = new Map<string, Set<string>>();
+  const parents = new Map<string, Set<string>>();
+  groups.forEach((g) => {
+    children.set(g, new Set());
+    parents.set(g, new Set());
+  });
+  for (const l of links) {
+    if (!idSet.has(l.parentId) || !idSet.has(l.childId)) continue;
+    const pg = find(l.parentId);
+    const cg = find(l.childId);
+    if (pg === cg) continue;
+    children.get(pg)!.add(cg);
+    parents.get(cg)!.add(pg);
+  }
+
+  // Kahn's algorithm for a topological order; longest path for levels.
+  const inDeg = new Map<string, number>();
+  groups.forEach((g) => inDeg.set(g, parents.get(g)!.size));
+  const queue = [...groups].filter((g) => inDeg.get(g) === 0);
+  const level = new Map<string, number>();
+  queue.forEach((g) => level.set(g, 0));
+  const order: string[] = [];
+  while (queue.length) {
+    const g = queue.shift()!;
+    order.push(g);
+    for (const c of children.get(g)!) {
+      level.set(c, Math.max(level.get(c) ?? 0, level.get(g)! + 1));
+      inDeg.set(c, inDeg.get(c)! - 1);
+      if (inDeg.get(c) === 0) queue.push(c);
+    }
+  }
+  // Groups caught in a cycle (only possible with odd partner links) keep a best guess.
+  for (const g of groups) {
+    if (!level.has(g)) level.set(g, 0);
+    if (!order.includes(g)) order.push(g);
+  }
+
+  // Pull groups down towards their children. Only increases levels, never below a parent + 1.
+  for (let i = order.length - 1; i >= 0; i--) {
+    const g = order[i];
+    const kids = [...children.get(g)!];
+    if (kids.length === 0) continue;
+    const minChild = Math.min(...kids.map((k) => level.get(k)!));
+    if (minChild - 1 > level.get(g)!) level.set(g, minChild - 1);
+  }
+
+  // Normalise each connected family so its oldest generation is 1.
+  const compOf = new Map<string, number>();
+  let comp = 0;
+  for (const g of groups) {
+    if (compOf.has(g)) continue;
+    const stack = [g];
+    compOf.set(g, comp);
+    while (stack.length) {
+      const cur = stack.pop()!;
+      for (const n of [...children.get(cur)!, ...parents.get(cur)!]) {
+        if (compOf.has(n)) continue;
+        compOf.set(n, comp);
+        stack.push(n);
+      }
+    }
+    comp++;
+  }
+  const minLevel = new Map<number, number>();
+  for (const g of groups) {
+    const c = compOf.get(g)!;
+    minLevel.set(c, Math.min(minLevel.get(c) ?? Infinity, level.get(g)!));
+  }
+
+  const result = new Map<string, number>();
+  for (const id of ids) {
+    const g = find(id);
+    result.set(id, level.get(g)! - minLevel.get(compOf.get(g)!)! + 1);
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Chart data
+// ---------------------------------------------------------------------------
+
+export function compareSiblings(a: { siblingOrder: number; name: string }, b: { siblingOrder: number; name: string }) {
+  return a.siblingOrder - b.siblingOrder || a.name.localeCompare(b.name);
+}
+
+export function buildChartData(people: PersonRow[], links: LinkRow[], partners: PartnerRow[]): ChartPerson[] {
+  const placeholders = findPlaceholders(people, links, partners);
+  const shown = people.filter((p) => !p.deletedAt || placeholders.has(p.id));
+  const shownIds = new Set(shown.map((p) => p.id));
+  const visibleLinks = links.filter((l) => shownIds.has(l.parentId) && shownIds.has(l.childId));
+  const visiblePartners = partners.filter((p) => shownIds.has(p.personAId) && shownIds.has(p.personBId));
+  const generations = computeGenerations([...shownIds], visibleLinks, visiblePartners);
+
+  const byId = new Map<string, ChartPerson>();
+  for (const p of shown) {
+    const isPlaceholder = placeholders.has(p.id);
+    byId.set(p.id, {
+      id: p.id,
+      data: {
+        gender: isPlaceholder ? "U" : p.gender,
+        // Removed people's names are never sent to the browser.
+        name: isPlaceholder ? "Unknown" : p.name,
+        deceased: isPlaceholder ? false : p.deceased,
+        generation: generations.get(p.id) ?? 1,
+        siblingOrder: p.siblingOrder,
+        version: p.version,
+        placeholder: isPlaceholder,
+        parentTypes: {},
+      },
+      rels: { parents: [], spouses: [], children: [] },
+    });
+  }
+  for (const l of visibleLinks) {
+    byId.get(l.childId)!.rels.parents.push(l.parentId);
+    byId.get(l.childId)!.data.parentTypes[l.parentId] = l.type;
+    byId.get(l.parentId)!.rels.children.push(l.childId);
+  }
+  for (const p of visiblePartners) {
+    byId.get(p.personAId)!.rels.spouses.push(p.personBId);
+    byId.get(p.personBId)!.rels.spouses.push(p.personAId);
+  }
+  for (const person of byId.values()) {
+    person.rels.children.sort((a, b) => compareSiblings(byId.get(a)!.data, byId.get(b)!.data));
+  }
+
+  // family-chart centres on the first person; start with the oldest living-tree member.
+  return [...byId.values()].sort(
+    (a, b) =>
+      Number(a.data.placeholder) - Number(b.data.placeholder) ||
+      a.data.generation - b.data.generation ||
+      compareSiblings(a.data, b.data),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Link validation (used by the server and by the GEDCOM import)
+// ---------------------------------------------------------------------------
+
+/** True if `ancestorId` is `personId` or one of their ancestors. */
+export function isAncestor(ancestorId: string, personId: string, parentsOf: (id: string) => string[]): boolean {
+  const seen = new Set<string>();
+  const stack = [personId];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (cur === ancestorId) return true;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    stack.push(...parentsOf(cur));
+  }
+  return false;
+}
+
+/** Returns an error message or null. Checks every rule the plan lists for a new parent → child link. */
+export function checkNewParentLink(
+  parentId: string,
+  childId: string,
+  type: ParentType,
+  links: LinkRow[],
+): string | null {
+  if (parentId === childId) return "A person can't be their own parent.";
+  if (links.some((l) => l.parentId === parentId && l.childId === childId)) return "That parent link already exists.";
+  if (type === "birth" && links.filter((l) => l.childId === childId && l.type === "birth").length >= 2) {
+    return "This person already has two birth parents.";
+  }
+  const parentsOf = (id: string) => links.filter((l) => l.childId === id).map((l) => l.parentId);
+  if (isAncestor(childId, parentId, parentsOf)) return "That would make someone their own ancestor.";
+  return null;
+}
