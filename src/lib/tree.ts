@@ -494,6 +494,8 @@ export type DisplayMember = {
   parents: string[];
   /** Names of anyone this member is linked to as a step-child. */
   stepParents: string[];
+  /** Position among their siblings, as set with "Order children". */
+  siblingOrder: number;
 };
 
 /** One card in the chart: a single person, or a couple shown together. */
@@ -567,6 +569,7 @@ export function buildDisplayData(data: ChartPerson[]): { nodes: DisplayNode[]; n
           stepParents: m.rels.parents
             .filter((pid) => m.data.parentTypes[pid] === "step")
             .map((pid) => byId.get(pid)?.data.name ?? "Unknown"),
+          siblingOrder: m.data.siblingOrder,
         })),
       },
       rels: {
@@ -587,4 +590,14 @@ export function orderForParent(members: DisplayMember[], parentIds: string[]): D
   if (members.length < 2 || parentIds.length === 0) return members;
   const isChild = (m: DisplayMember) => m.parents.some((p) => parentIds.includes(p));
   return [...members].sort((a, b) => Number(isChild(b)) - Number(isChild(a)));
+}
+
+/**
+ * A card's position among a parent's children: the order set with "Order children"
+ * for whichever member is that parent's child (for cousins who married, each side
+ * keeps its own position), then by name.
+ */
+export function orderUnderParent(node: DisplayNode, parentIds: string[]): number {
+  const child = node.data.members.find((m) => m.parents.some((p) => parentIds.includes(p)));
+  return child ? child.siblingOrder : node.data.siblingOrder;
 }

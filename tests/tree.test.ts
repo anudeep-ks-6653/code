@@ -161,3 +161,18 @@ test("step-children carry their step-parents' names for the tag", async () => {
   const dad = nodes.find((n) => n.id === nodeOf.get("dad"))!.data.members.find((m) => m.id === "dad")!;
   assert.deepEqual(dad.stepParents, []);
 });
+
+test("children keep the order set with 'Order children', even across spouses", async () => {
+  const { buildDisplayData, orderUnderParent } = await import("../src/lib/tree");
+  const people = [
+    p("dad", { gender: "M" }), p("w1", { gender: "F" }), p("w2", { gender: "F" }),
+    p("older", { siblingOrder: 0 }), p("middle", { siblingOrder: 1 }), p("youngest", { siblingOrder: 2 }),
+  ];
+  const links = [L("dad", "older"), L("w2", "older"), L("dad", "middle"), L("w1", "middle"), L("dad", "youngest"), L("w2", "youngest")];
+  const { nodes, nodeOf } = buildDisplayData(buildChartData(people, links, [S("dad", "w1"), S("dad", "w2")]));
+  const byNode = new Map(nodes.map((n) => [n.id, n]));
+  const kids = byNode.get("dad")!.rels.children.map((c) => byNode.get(c)!);
+  const sorted = kids.sort((a, b) => orderUnderParent(a, ["dad"]) - orderUnderParent(b, ["dad"]));
+  // Spouse 2's children don't jump ahead of Spouse 1's: the saved order wins.
+  assert.deepEqual(sorted.map((n) => n.id), ["older", "middle", "youngest"].map((id) => nodeOf.get(id)));
+});

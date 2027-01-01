@@ -6,6 +6,7 @@ import {
   buildDisplayData,
   generationColour,
   orderForParent,
+  orderUnderParent,
   type ChartPerson,
   type DisplayNode,
 } from "@/lib/tree";
@@ -69,19 +70,19 @@ function buildBranch(
   spouses.forEach((s) => seen.add(s.id));
   let kids: Branch[] | null = null;
   if (node.rels.children.length > 0 && isOpen(node)) {
-    // For someone with several spouses, keep each spouse's children together.
+    // Which spouse is a child's other parent (for the colour tags, not the order).
     const spouseIndex = (child: DisplayNode) => {
       const i = spouses.findIndex((s) => child.rels.parents.includes(s.id));
       return i === -1 ? spouses.length : i;
     };
     const memberIds = node.data.members.map((m) => m.id);
+    // Children appear in the order set with "Order children", then by name.
     kids = node.rels.children
       .map((c) => byNode.get(c))
       .filter((c): c is DisplayNode => Boolean(c))
       .sort(
         (a, b) =>
-          spouseIndex(a) - spouseIndex(b) ||
-          a.data.siblingOrder - b.data.siblingOrder ||
+          orderUnderParent(a, memberIds) - orderUnderParent(b, memberIds) ||
           a.data.name.localeCompare(b.data.name),
       )
       .map((c) => buildBranch(c.id, depth + 1, byNode, isOpen, seen, memberIds))

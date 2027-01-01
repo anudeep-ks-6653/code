@@ -62,6 +62,8 @@
 25. True couples are one card; under a parent, that parent's own child is on the left.
 26. People with several spouses: separate spouse cards with accent colours; children
     carry their other parent's colour.
+26a. Children always appear in the order set with "Order children"
+    (`orderUnderParent`), never regrouped by spouse.
 27. Cousin marriages: draw the couple fully once, then a faded "Also shown" duplicate.
 28. Cards are a fixed 128px tall; connecting lines rely on that (`--mid: 64px`).
 29. Check visual changes in a real browser (local copy with sample data) before
