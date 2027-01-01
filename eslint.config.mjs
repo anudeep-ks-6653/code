@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Templates for AI assistants; meant to be copied, not built.
+    "ai-instructions/**",
   ]),
 ]);
 

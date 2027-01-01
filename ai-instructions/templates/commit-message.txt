@@ -1,0 +1,7 @@
+<Short summary in the imperative, under ~70 characters>
+
+- What changed, in plain words (one bullet per notable change)
+- Why, if it isn't obvious
+- Any manual step (e.g. "drizzle/0002_x.sql already applied to Neon")
+
+Co-Authored-By: <assistant attribution, if an AI helped>

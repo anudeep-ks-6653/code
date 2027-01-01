@@ -15,3 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Project instructions
+
+Before changing anything, read [`ai-instructions/`](ai-instructions/README.md): project overview, tools, hooks, skills (local testing, database changes, deploying, adding features), templates and rules. Key rules: check the user on the server for every page and action, never send removed people's data to the browser, apply SQL migrations to Neon before deploying code that needs them, and author the latest deployed commit as `anodeask` so Vercel doesn't block it.
