@@ -8,11 +8,17 @@ function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] ?? "?").slice(0, 2);
+  return letters.toUpperCase();
+}
+
 function cardHtml(d: TreeDatum, selectedId: string | null) {
   const p = d.data as unknown as ChartPerson;
   const selected = p.id === selectedId ? " fc-selected" : "";
   if (p.data.placeholder) {
-    return `<div class="card-inner fc-card fc-placeholder${selected}"><div class="fc-name">Unknown</div><div class="fc-meta">Gen ${p.data.generation}</div></div>`;
+    return `<div class="card-inner fc-card fc-placeholder${selected}"><div class="fc-avatar">?</div><div class="fc-text"><div class="fc-name">Unknown</div><div class="fc-meta">Generation ${p.data.generation}</div></div></div>`;
   }
   const genColour = generationColour(p.data.generation);
   // Deceased: grey fill, generation-coloured border and a dagger, so colour isn't the only clue.
@@ -20,15 +26,18 @@ function cardHtml(d: TreeDatum, selectedId: string | null) {
   const border = genColour;
   const dagger = p.data.deceased ? ' <span aria-label="deceased">†</span>' : "";
   return `<div class="card-inner fc-card${selected}" style="background:${fill};border-color:${border}">
-    <div class="fc-name">${escapeHtml(p.data.name)}${dagger}</div>
-    <div class="fc-meta">Gen ${p.data.generation}</div>
+    <div class="fc-avatar" aria-hidden="true">${escapeHtml(initials(p.data.name))}</div>
+    <div class="fc-text">
+      <div class="fc-name">${escapeHtml(p.data.name)}${dagger}</div>
+      <div class="fc-meta">Generation ${p.data.generation}</div>
+    </div>
   </div>`;
 }
 
 const TRANSITION_MS = 600;
 const ARROW_ID = "fc-generation-arrow";
 // Lines start at the child's card centre; the tip sits this far above it, just over the card's top edge.
-const ARROW_GAP = 36;
+const ARROW_GAP = 42;
 const ARROW_LEN = 10;
 
 /** Adds the arrowhead used on parent → child lines (once per chart). */
@@ -68,8 +77,8 @@ function markGenerationLinks(svg: SVGElement) {
   });
 }
 
-const CARD_W = 190;
-const CARD_H = 64;
+const CARD_W = 220;
+const CARD_H = 76;
 const COUPLE_PAD = 8;
 let coupleFadeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -187,8 +196,8 @@ export default function FamilyChart({ data, selectedId, onSelect }: Props) {
       const chart = f3
         .createChart(cont, dataRef.current as unknown as Data)
         .setTransitionTime(TRANSITION_MS)
-        .setCardXSpacing(230)
-        .setCardYSpacing(120)
+        .setCardXSpacing(260)
+        .setCardYSpacing(140)
         .setSingleParentEmptyCard(false)
         .setShowSiblingsOfMain(true)
         // Siblings appear left to right in the order admins set.

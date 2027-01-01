@@ -12,12 +12,24 @@ export default function TreeView({ data, isAdmin }: { data: ChartPerson[]; isAdm
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const byId = useMemo(() => new Map(data.map((p) => [p.id, p])), [data]);
   const selected = selectedId ? byId.get(selectedId) ?? null : null;
+  const stats = useMemo(() => {
+    const real = data.filter((p) => !p.data.placeholder);
+    return { people: real.length, generations: Math.max(0, ...real.map((p) => p.data.generation)) };
+  }, [data]);
 
   if (data.length === 0) return <EmptyTree isAdmin={isAdmin} />;
 
   return (
     <div className="tree-layout">
       <div className="tree-area">
+        <div className="tree-title">
+          <span className="eyebrow">From the family chart</span>
+          <h1>The family tree</h1>
+          <p>
+            {stats.people} {stats.people === 1 ? "person" : "people"} · {stats.generations}{" "}
+            {stats.generations === 1 ? "generation" : "generations"}
+          </p>
+        </div>
         <Legend />
         <FamilyChart data={data} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
       </div>

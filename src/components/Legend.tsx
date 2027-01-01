@@ -2,8 +2,8 @@ import { DECEASED_COLOUR, GENERATION_COLOURS } from "@/lib/tree";
 
 export default function Legend() {
   return (
-    <details className="legend" open>
-      <summary>Colours</summary>
+    <details className="legend">
+      <summary>Key</summary>
       <ul>
         {GENERATION_COLOURS.map((c, i) => (
           <li key={c}>

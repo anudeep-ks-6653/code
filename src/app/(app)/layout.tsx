@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { logout } from "@/actions/auth";
 import { requireUser } from "@/lib/auth";
+import { FAMILY_NAME } from "@/lib/site";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -9,7 +10,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <>
       <header className="app-header">
         <Link href="/" className="brand">
-          Family Tree
+          <span className="brand-name">{FAMILY_NAME}</span>
+          <span className="eyebrow">Family record</span>
         </Link>
         <nav aria-label="Main">
           <Link href="/">Tree</Link>
@@ -19,6 +21,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Link href="/account" title={`Signed in as ${user.username}`}>
             Account
           </Link>
+          <span className="role-chip">{user.role}</span>
           <form action={logout}>
             <button type="submit" className="link">
               Sign out
