@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   DECEASED_COLOUR,
   buildDisplayData,
@@ -13,7 +13,9 @@ const COUPLE_W = 280;
 const SINGLE_W = 190;
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2;
-const START_VIEW = { x: 32, y: 196, k: 1 }; // below the title and toolbar
+// Space around the tree; the top leaves room for the title and toolbar.
+const PAD_X = 32;
+const PAD_TOP = 196;
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -182,68 +184,94 @@ export default function TreeCanvas({ data, rootId, expanded, selectedId, onSelec
     return buildBranch(rootNode, 0, byNode, isOpen, new Set());
   }, [rootId, nodeOf, byNode, expanded]);
 
-  // --- Pan and zoom -------------------------------------------------------
+  // --- Scrolling and zoom ---------------------------------------------------
+  // The viewport is a normal scroll box (vertical and horizontal scrollbars). The tree
+  // is scaled with CSS, inside a spacer sized to the scaled tree so the scrollbars fit.
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState(START_VIEW);
-  const [animate, setAnimate] = useState(false);
-  const viewRef = useRef(view);
-  useEffect(() => {
-    viewRef.current = view;
-  }, [view]);
+  const [k, setK] = useState(1);
+  const kRef = useRef(k);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  /** After a zoom, keep this content point under this viewport point. */
+  const anchor = useRef<{ px: number; py: number; vx: number; vy: number } | null>(null);
 
-  const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
-    setAnimate(false);
-    setView((v) => {
-      const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.k * factor));
-      const r = k / v.k;
-      return { k, x: cx - (cx - v.x) * r, y: cy - (cy - v.y) * r };
-    });
+  // Track the tree's natural (unscaled) size as branches open and close.
+  useLayoutEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const measure = () => setSize({ w: cv.offsetWidth, h: cv.offsetHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(cv);
+    return () => ro.disconnect();
   }, []);
 
-  const zoomCentre = (factor: number) => {
-    const rect = viewportRef.current?.getBoundingClientRect();
-    if (rect) zoomAt(factor, rect.width / 2, rect.height / 2);
-  };
+  const zoomTo = useCallback((nextK: number, vx?: number, vy?: number) => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextK));
+    const cx = vx ?? vp.clientWidth / 2;
+    const cy = vy ?? vp.clientHeight / 2;
+    const cur = kRef.current;
+    anchor.current = {
+      px: (vp.scrollLeft + cx - PAD_X) / cur,
+      py: (vp.scrollTop + cy - PAD_TOP) / cur,
+      vx: cx,
+      vy: cy,
+    };
+    kRef.current = clamped;
+    setK(clamped);
+  }, []);
+
+  // Apply the scroll position for a zoom once the spacer has its new size.
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    const a = anchor.current;
+    if (!vp || !a) return;
+    anchor.current = null;
+    vp.scrollLeft = a.px * k + PAD_X - a.vx;
+    vp.scrollTop = a.py * k + PAD_TOP - a.vy;
+  }, [k]);
 
   const fit = useCallback(() => {
     const vp = viewportRef.current;
-    const cv = canvasRef.current;
-    if (!vp || !cv) return;
-    const w = cv.scrollWidth;
-    const h = cv.scrollHeight;
-    const availW = vp.clientWidth - 64;
-    const availH = vp.clientHeight - START_VIEW.y - 32;
-    const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(availW / w, availH / h, 1)));
-    setAnimate(true);
-    setView({ k, x: 32, y: START_VIEW.y });
-  }, []);
+    if (!vp || !size.w) return;
+    const availW = vp.clientWidth - PAD_X * 2;
+    const availH = vp.clientHeight - PAD_TOP - 32;
+    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(availW / size.w, availH / size.h, 1)));
+    kRef.current = next;
+    setK(next);
+    vp.scrollTo({ left: 0, top: 0 });
+  }, [size]);
 
   // Start from the top again when switching founding family.
-  const [prevRoot, setPrevRoot] = useState(rootId);
-  if (prevRoot !== rootId) {
-    setPrevRoot(rootId);
-    setAnimate(true);
-    setView(START_VIEW);
-  }
+  const firstRoot = useRef(rootId);
+  useEffect(() => {
+    if (firstRoot.current === rootId) return;
+    firstRoot.current = rootId;
+    viewportRef.current?.scrollTo({ left: 0, top: 0, behavior: "smooth" });
+  }, [rootId]);
 
-  // Wheel zooms around the pointer (needs a non-passive listener to stop page scroll).
+  // Wheel and trackpad scroll as normal; Ctrl/⌘ + wheel (and trackpad pinch) zooms.
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
     const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const rect = vp.getBoundingClientRect();
-      zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - rect.left, e.clientY - rect.top);
+      zoomTo(kRef.current * Math.exp(-e.deltaY * 0.01), e.clientX - rect.left, e.clientY - rect.top);
     };
     vp.addEventListener("wheel", onWheel, { passive: false });
     return () => vp.removeEventListener("wheel", onWheel);
-  }, [zoomAt]);
+  }, [zoomTo]);
 
-  // Drag to pan; two fingers to pinch-zoom. A drag never counts as a click on a card.
+  // Drag to move around (mouse); touch uses native scrolling, two fingers pinch-zoom.
+  // A drag never counts as a click on a card.
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ moved: boolean; pinch?: number } | null>(null);
   const onPointerDown = (e: React.PointerEvent) => {
+    if ((e.target as Element).closest(".tree-zoom")) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     drag.current = { moved: false };
     if (pointers.current.size === 2) {
@@ -253,25 +281,26 @@ export default function TreeCanvas({ data, rootId, expanded, selectedId, onSelec
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const prev = pointers.current.get(e.pointerId);
-    if (!prev || !drag.current) return;
+    const vp = viewportRef.current;
+    if (!prev || !drag.current || !vp) return;
     const next = { x: e.clientX, y: e.clientY };
     pointers.current.set(e.pointerId, next);
     if (pointers.current.size === 2 && drag.current.pinch) {
       const [a, b] = [...pointers.current.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      const rect = viewportRef.current!.getBoundingClientRect();
-      zoomAt(dist / drag.current.pinch, (a.x + b.x) / 2 - rect.left, (a.y + b.y) / 2 - rect.top);
+      const rect = vp.getBoundingClientRect();
+      zoomTo(kRef.current * (dist / drag.current.pinch), (a.x + b.x) / 2 - rect.left, (a.y + b.y) / 2 - rect.top);
       drag.current.pinch = dist;
       drag.current.moved = true;
       return;
     }
+    if (e.pointerType !== "mouse") return; // fingers scroll natively
     const dx = next.x - prev.x;
     const dy = next.y - prev.y;
     if (!drag.current.moved && Math.hypot(dx, dy) < 3) return;
-    if (!drag.current.moved) viewportRef.current?.setPointerCapture(e.pointerId);
     drag.current.moved = true;
-    setAnimate(false);
-    setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
+    vp.scrollLeft -= dx;
+    vp.scrollTop -= dy;
   };
   const onPointerUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
@@ -284,7 +313,7 @@ export default function TreeCanvas({ data, rootId, expanded, selectedId, onSelec
     }
   };
 
-  // Centre on a person found by search, once their branch has opened.
+  // Scroll to a person found by search, once their branch has opened.
   useEffect(() => {
     if (!focus) return;
     const frame = requestAnimationFrame(() => {
@@ -292,56 +321,62 @@ export default function TreeCanvas({ data, rootId, expanded, selectedId, onSelec
       const cv = canvasRef.current;
       const el = cv?.querySelector<HTMLElement>(`[data-person="${CSS.escape(focus.id)}"]`);
       if (!vp || !cv || !el) return;
-      const { k } = viewRef.current;
       const cvRect = cv.getBoundingClientRect();
       const elRect = el.getBoundingClientRect();
-      // Position of the card inside the (unscaled) canvas.
-      const cx = (elRect.left + elRect.width / 2 - cvRect.left) / k;
-      const cy = (elRect.top + elRect.height / 2 - cvRect.top) / k;
-      setAnimate(true);
-      setView({ k, x: vp.clientWidth / 2 - cx * k, y: vp.clientHeight / 2 - cy * k });
+      const cx = (elRect.left + elRect.width / 2 - cvRect.left) / kRef.current;
+      const cy = (elRect.top + elRect.height / 2 - cvRect.top) / kRef.current;
+      vp.scrollTo({
+        left: cx * kRef.current + PAD_X - vp.clientWidth / 2,
+        top: cy * kRef.current + PAD_TOP - vp.clientHeight / 2,
+        behavior: "smooth",
+      });
     });
     return () => cancelAnimationFrame(frame);
   }, [focus, tree]);
 
   return (
-    <div
-      ref={viewportRef}
-      className="tree-viewport"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onClickCapture={onClickCapture}
-    >
+    <>
       <div
-        ref={canvasRef}
-        className={`tree-canvas${animate ? " animate" : ""}`}
-        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}
+        ref={viewportRef}
+        className="tree-viewport"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onClickCapture={onClickCapture}
       >
-        {tree && (
-          <BranchView
-            branch={tree}
-            isRoot
-            selectedId={selectedId}
-            expanded={expanded}
-            onSelect={onSelect}
-            onToggle={onToggle}
-          />
-        )}
+        {/* Spacer sized to the scaled tree, so the scrollbars cover all of it. */}
+        <div className="tree-spacer" style={{ width: size.w * k + PAD_X * 2, height: size.h * k + PAD_TOP + 80 }}>
+          <div
+            ref={canvasRef}
+            className="tree-canvas"
+            style={{ transform: `translate(${PAD_X}px, ${PAD_TOP}px) scale(${k})` }}
+          >
+            {tree && (
+              <BranchView
+                branch={tree}
+                isRoot
+                selectedId={selectedId}
+                expanded={expanded}
+                onSelect={onSelect}
+                onToggle={onToggle}
+              />
+            )}
+          </div>
+        </div>
       </div>
-      <div className="tree-zoom" onPointerDown={(e) => e.stopPropagation()}>
-        <button type="button" aria-label="Zoom out" onClick={() => zoomCentre(1 / 1.2)}>
+      <div className="tree-zoom">
+        <button type="button" aria-label="Zoom out" onClick={() => zoomTo(kRef.current / 1.2)}>
           −
         </button>
-        <span aria-live="polite">{Math.round(view.k * 100)}%</span>
-        <button type="button" aria-label="Zoom in" onClick={() => zoomCentre(1.2)}>
+        <span aria-live="polite">{Math.round(k * 100)}%</span>
+        <button type="button" aria-label="Zoom in" onClick={() => zoomTo(kRef.current * 1.2)}>
           +
         </button>
         <button type="button" onClick={fit}>
           Fit
         </button>
       </div>
-    </div>
+    </>
   );
 }

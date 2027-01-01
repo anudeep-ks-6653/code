@@ -145,6 +145,8 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
   grid-template-columns: 1fr 360px;
   height: calc(100dvh - var(--header-h));
 }
+/* Viewers don't get the details panel: the tree uses the full width. */
+.tree-layout.no-panel { grid-template-columns: 1fr; }
 .tree-area { position: relative; min-width: 0; }
 .tree-title {
   position: absolute;
@@ -182,7 +184,7 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
 .side-panel ul { line-height: 1.9; }
 .legend {
   position: absolute;
-  bottom: 16px;
+  bottom: 24px;
   left: 16px;
   z-index: 10; /* above the tree */
   background: var(--surface-glass);
@@ -206,6 +208,7 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
   .tree-toolbar { top: 100px; left: 16px; right: 16px; }
   .tree-toolbar .tree-search { margin-left: 0; width: 100%; }
   .tree-layout { grid-template-columns: 1fr; grid-template-rows: 62dvh auto; height: auto; }
+  .tree-layout.no-panel { grid-template-rows: calc(100dvh - var(--header-h)); }
   .side-panel { border-left: none; border-top: 1px solid var(--border); padding: 20px 16px; }
   .tree-title { top: 12px; left: 16px; }
   .tree-title h1 { font-size: 1.6rem; }
@@ -218,18 +221,25 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
 .tree-viewport {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  touch-action: none;
+  overflow: auto; /* vertical and horizontal scrollbars */
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
   cursor: grab;
   user-select: none;
 }
 .tree-viewport:active { cursor: grabbing; }
-.tree-canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; width: max-content; padding: 0 0 80px; }
-.tree-canvas.animate { transition: transform 0.45s ease; }
+/* Always-visible scrollbars (macOS otherwise hides them until you scroll). */
+.tree-viewport::-webkit-scrollbar { width: 12px; height: 12px; }
+.tree-viewport::-webkit-scrollbar-track { background: rgba(227, 220, 203, 0.55); }
+.tree-viewport::-webkit-scrollbar-thumb { background: #b9ad94; border-radius: 999px; border: 3px solid rgba(227, 220, 203, 0.55); }
+.tree-viewport::-webkit-scrollbar-thumb:hover { background: #9d917a; }
+.tree-viewport::-webkit-scrollbar-corner { background: rgba(227, 220, 203, 0.55); }
+.tree-spacer { position: relative; min-width: 100%; min-height: 100%; }
+.tree-canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; width: max-content; }
 .tree-zoom {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  right: 24px;
+  bottom: 24px;
   z-index: 10;
   display: flex;
   align-items: center;

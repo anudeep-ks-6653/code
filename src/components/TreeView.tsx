@@ -88,7 +88,7 @@ export default function TreeView({ data, isAdmin }: { data: ChartPerson[]; isAdm
   if (data.length === 0) return <EmptyTree isAdmin={isAdmin} />;
 
   return (
-    <div className="tree-layout">
+    <div className={`tree-layout${isAdmin ? "" : " no-panel"}`}>
       <div className="tree-area">
         <div className="tree-title">
           <span className="eyebrow">From the family chart</span>
@@ -157,17 +157,20 @@ export default function TreeView({ data, isAdmin }: { data: ChartPerson[]; isAdm
           focus={focus}
         />
       </div>
-      <aside className="side-panel" aria-label="Person details">
-        {selected ? (
-          <PersonPanel key={selected.id} person={selected} byId={byId} isAdmin={isAdmin} onSelect={selectAndFocus} />
-        ) : (
-          <p className="muted">
-            Tap a name to see their details. Use <strong>＋ children</strong> on a card to open that branch.
-            Children alternate direction: down below the founders, across for the next generation, and so on. Drag
-            to move around; scroll or pinch to zoom.
-          </p>
-        )}
-      </aside>
+      {/* Only admins get the details panel; viewers see the tree across the full width. */}
+      {isAdmin && (
+        <aside className="side-panel" aria-label="Person details">
+          {selected ? (
+            <PersonPanel key={selected.id} person={selected} byId={byId} isAdmin={isAdmin} onSelect={selectAndFocus} />
+          ) : (
+            <p className="muted">
+              Tap a name to see their details. Use <strong>＋ children</strong> on a card to open that branch.
+              Children alternate direction: down below the founders, across for the next generation, and so on. Drag
+              to move around; scroll or pinch to zoom.
+            </p>
+          )}
+        </aside>
+      )}
     </div>
   );
 }
