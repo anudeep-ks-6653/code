@@ -476,3 +476,97 @@ export function branchesToOpen(personId: string, byId: Map<string, ChartPerson>)
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Chart display: true couples become one card
+// ---------------------------------------------------------------------------
+
+export type CoupleRole = "Father" | "Mother" | "Parent" | "Husband" | "Wife" | "Spouse";
+
+export type DisplayMember = {
+  id: string;
+  name: string;
+  gender: Gender;
+  deceased: boolean;
+  placeholder: boolean;
+  role: CoupleRole | null;
+};
+
+/** One card in the chart: a single person, or a couple shown together. */
+export type DisplayNode = {
+  id: string;
+  data: {
+    gender: Gender;
+    name: string;
+    generation: number;
+    siblingOrder: number;
+    members: DisplayMember[];
+  };
+  rels: { parents: string[]; spouses: string[]; children: string[] };
+};
+
+function roleFor(gender: Gender, hasChildren: boolean): CoupleRole {
+  if (hasChildren) return gender === "M" ? "Father" : gender === "F" ? "Mother" : "Parent";
+  return gender === "M" ? "Husband" : gender === "F" ? "Wife" : "Spouse";
+}
+
+/**
+ * Merges each true couple (two people married only to each other) into one node,
+ * husband first ("Father") and wife second ("Mother"). Anyone with more than one
+ * spouse stays a separate card. Returns the nodes and where each person ended up.
+ */
+export function buildDisplayData(data: ChartPerson[]): { nodes: DisplayNode[]; nodeOf: Map<string, string> } {
+  const byId = new Map(data.map((p) => [p.id, p]));
+  const nodeOf = new Map<string, string>();
+  const groups: ChartPerson[][] = [];
+
+  for (const p of data) {
+    if (nodeOf.has(p.id)) continue;
+    const spouse = p.rels.spouses.length === 1 ? byId.get(p.rels.spouses[0]) : undefined;
+    if (spouse && spouse.rels.spouses.length === 1 && !nodeOf.has(spouse.id)) {
+      // Husband first, then wife; otherwise keep the person who has parents here first.
+      const pair = [p, spouse].sort((a, b) => {
+        const rank = (x: ChartPerson) => (x.data.gender === "M" ? 0 : x.data.gender === "F" ? 2 : 1);
+        return rank(a) - rank(b) || b.rels.parents.length - a.rels.parents.length;
+      });
+      const id = `couple:${pair[0].id}|${pair[1].id}`;
+      pair.forEach((m) => nodeOf.set(m.id, id));
+      groups.push(pair);
+    } else {
+      nodeOf.set(p.id, p.id);
+      groups.push([p]);
+    }
+  }
+
+  const uniq = (ids: string[], self: string) => [...new Set(ids.map((i) => nodeOf.get(i)!).filter((i) => i && i !== self))];
+  const nodes = groups.map((members): DisplayNode => {
+    const id = nodeOf.get(members[0].id)!;
+    const children = uniq(members.flatMap((m) => m.rels.children), id);
+    const isCouple = members.length === 2;
+    // The member who belongs to this branch by birth decides where the card sits among siblings.
+    const blood = members.find((m) => m.rels.parents.length > 0) ?? members[0];
+    return {
+      id,
+      data: {
+        gender: isCouple ? "U" : members[0].data.gender,
+        name: members.map((m) => m.data.name).join(" & "),
+        generation: Math.min(...members.map((m) => m.data.generation)),
+        siblingOrder: blood.data.siblingOrder,
+        members: members.map((m) => ({
+          id: m.id,
+          name: m.data.name,
+          gender: m.data.gender,
+          deceased: m.data.deceased,
+          placeholder: m.data.placeholder,
+          role: isCouple ? roleFor(m.data.gender, children.length > 0) : null,
+        })),
+      },
+      rels: {
+        parents: uniq(members.flatMap((m) => m.rels.parents), id),
+        spouses: isCouple ? [] : uniq(members[0].rels.spouses, id),
+        children,
+      },
+    };
+  });
+  return { nodes, nodeOf };
+}

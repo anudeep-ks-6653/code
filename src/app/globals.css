@@ -221,44 +221,73 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
   height: 100%;
   max-height: none;
 }
+/* One card per person, or per couple (husband / Father left, wife / Mother right). */
 .f3 .fc-card {
-  width: 220px;
-  min-height: 76px;
-  border-radius: 16px;
+  width: 280px;
+  min-height: 112px;
+  border-radius: 18px;
   border: 2px solid transparent;
-  padding: 8px 12px;
+  padding: 8px 8px 10px;
   color: var(--text);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
   box-shadow: 0 1px 2px rgba(60, 50, 30, 0.1), 0 4px 12px rgba(60, 50, 30, 0.08);
-  cursor: pointer;
-  transition: transform 0.15s, box-shadow 0.15s;
 }
-.f3 .fc-card:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(60, 50, 30, 0.12), 0 8px 18px rgba(60, 50, 30, 0.12); }
+/* A single person's card is narrower; it stays centred on the same spot. */
+.f3 .fc-card:not(.fc-couple-card) { width: 190px; }
+.f3 .fc-members { display: flex; width: 100%; gap: 4px; justify-content: center; }
+.f3 .fc-member {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 4px 6px 3px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.f3 .fc-member:hover { background-color: rgba(255, 255, 255, 0.4); }
+.f3 .fc-couple-card .fc-member + .fc-member { box-shadow: -1px 0 0 rgba(60, 50, 30, 0.12); }
+.f3 .fc-member.fc-selected { outline: 2px solid var(--accent); outline-offset: -2px; background-color: rgba(255, 255, 255, 0.5); }
+.f3 .fc-member.fc-placeholder { font-style: italic; opacity: 0.8; }
 .f3 .fc-avatar {
   flex: none;
-  width: 46px;
-  height: 46px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   background: rgba(255, 253, 246, 0.85);
   border: 2px solid var(--gold);
   font-family: var(--font-serif-stack);
-  font-size: 1rem;
+  font-size: 0.9rem;
   color: #4f4636;
+  margin-bottom: 3px;
 }
-.f3 .fc-text { min-width: 0; }
-.f3 .fc-name { font-family: var(--font-serif-stack); font-size: 1.02rem; line-height: 1.2; overflow-wrap: anywhere; }
-.f3 .fc-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.f3 .fc-name {
+  font-family: var(--font-serif-stack);
+  font-size: 0.95rem;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.f3 .fc-meta { font-size: 0.6rem; letter-spacing: 0.12em; text-transform: uppercase; color: #5f594d; margin-top: 2px; white-space: nowrap; }
+.f3 .card-main .fc-card { box-shadow: 0 0 0 3px var(--gold), 0 6px 16px rgba(60, 50, 30, 0.15); }
 .f3 .fc-toggle {
   font: inherit;
-  font-size: 0.66rem;
+  font-size: 0.68rem;
   letter-spacing: 0.04em;
-  text-transform: none;
   min-height: 0;
-  padding: 2px 9px;
+  padding: 2px 10px;
   border-radius: 999px;
   border: 1px solid rgba(74, 90, 76, 0.35);
   background: rgba(255, 253, 246, 0.9);
@@ -269,13 +298,6 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
 }
 .f3 .fc-toggle:hover { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .f3 .fc-toggle.open { color: var(--muted); }
-.f3 .fc-meta { font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase; color: #5f594d; margin-top: 3px; }
-.f3 .fc-card.fc-placeholder { border-style: dashed; border-color: #a89f8c; background: rgba(245, 241, 232, 0.9); font-style: italic; }
-.f3 .card-main .fc-card { box-shadow: 0 0 0 3px var(--gold), 0 6px 16px rgba(60, 50, 30, 0.15); }
-.f3 .fc-card.fc-selected { outline: 2px solid var(--accent); outline-offset: 3px; }
-/* One box behind each couple so they read as a single unit. */
-.f3.family-chart g.fc-couples { transition: opacity 0.25s ease-in; }
-.f3.family-chart rect.fc-couple { fill: rgba(253, 251, 246, 0.82); stroke: var(--border-strong); stroke-width: 1.5px; }
 /* Lines: family-chart draws them white for a dark theme; make them visible on ours. */
 .f3.family-chart path.link { stroke: #8c8170; stroke-width: 1.5px; }
 .f3.family-chart path.link.fc-generation-link { stroke: #6f6452; }

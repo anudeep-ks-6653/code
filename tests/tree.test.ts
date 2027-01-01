@@ -111,3 +111,30 @@ test("notes: on both sides of a relationship, never sent for removed people", ()
   assert.equal(byId.get("gone")!.data.placeholder, true);
   assert.equal(byId.get("gone")!.data.notes, "");
 });
+
+test("display: true couples merge into one Father & Mother card; remarried people stay separate", async () => {
+  const { buildDisplayData } = await import("../src/lib/tree");
+  const people = [
+    p("gp", { gender: "M" }), p("gm", { gender: "F" }),
+    p("son", { gender: "M" }), p("w1", { gender: "F" }), p("w2", { gender: "F" }),
+    p("k1"), p("k2"), p("daughter", { gender: "F" }), p("dh", { gender: "M" }),
+  ];
+  const links = [L("gp", "son"), L("gm", "son"), L("gp", "daughter"), L("gm", "daughter"),
+    L("son", "k1"), L("w1", "k1"), L("son", "k2"), L("w2", "k2")];
+  const partners = [S("gm", "gp"), S("son", "w1"), S("son", "w2"), S("daughter", "dh")];
+  const { nodes, nodeOf } = buildDisplayData(buildChartData(people, links, partners));
+  const byNode = new Map(nodes.map((n) => [n.id, n]));
+
+  const founders = byNode.get(nodeOf.get("gm")!)!;
+  assert.equal(nodeOf.get("gp"), nodeOf.get("gm"));
+  assert.deepEqual(founders.data.members.map((m) => [m.id, m.role]), [["gp", "Father"], ["gm", "Mother"]]);
+  // Childless couple: Husband & Wife, wife listed second even though she's the blood relative.
+  const dCouple = byNode.get(nodeOf.get("daughter")!)!;
+  assert.deepEqual(dCouple.data.members.map((m) => [m.id, m.role]), [["dh", "Husband"], ["daughter", "Wife"]]);
+  // Remarried son stays on his own card, joined to each wife by a spouse line.
+  assert.equal(nodeOf.get("son"), "son");
+  assert.deepEqual(byNode.get("son")!.rels.spouses.sort(), ["w1", "w2"]);
+  // Founders' children point at the merged/separate nodes.
+  assert.deepEqual(founders.rels.children.sort(), [nodeOf.get("daughter"), "son"].sort());
+  assert.deepEqual(byNode.get(nodeOf.get("daughter")!)!.rels.parents, [nodeOf.get("gm")]);
+});
