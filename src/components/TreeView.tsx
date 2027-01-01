@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { addFirstMember } from "@/actions/people";
 import { branchesToOpen, familyOf, familyRoots, rootFor, type ChartPerson } from "@/lib/tree";
-import FamilyChart from "./FamilyChart";
+import TreeCanvas from "./TreeCanvas";
 import Legend from "./Legend";
 import PersonFieldsForm from "./PersonFieldsForm";
 import PersonPanel from "./PersonPanel";
@@ -147,7 +147,7 @@ export default function TreeView({ data, isAdmin }: { data: ChartPerson[]; isAdm
           </datalist>
         </div>
         <Legend />
-        <FamilyChart
+        <TreeCanvas
           data={data}
           rootId={rootId}
           expanded={expanded}
@@ -162,8 +162,9 @@ export default function TreeView({ data, isAdmin }: { data: ChartPerson[]; isAdm
           <PersonPanel key={selected.id} person={selected} byId={byId} isAdmin={isAdmin} onSelect={selectAndFocus} />
         ) : (
           <p className="muted">
-            Tap a person to see their details. Use <strong>＋ children</strong> on a card to open that branch. Drag to
-            pan, pinch or scroll to zoom.
+            Tap a name to see their details. Use <strong>＋ children</strong> on a card to open that branch.
+            Children alternate direction: down below the founders, across for the next generation, and so on. Drag
+            to move around; scroll or pinch to zoom.
           </p>
         )}
       </aside>

@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Playfair_Display } from "next/font/google";
-import "family-chart/styles/family-chart.css";
 import { FAMILY_NAME } from "@/lib/site";
 import "./globals.css";
 

@@ -15,6 +15,7 @@ import type { ParentType } from "@/db/schema";
 import type { ActionResult } from "@/lib/result";
 import { inLawLabel, inLawsOf, type ChartPerson } from "@/lib/tree";
 import PersonFieldsForm, { type Fields } from "./PersonFieldsForm";
+import PersonPicker from "./PersonPicker";
 import SiblingOrder from "./SiblingOrder";
 
 type Mode = "view" | "edit" | "parent" | "child" | "partner" | "remove" | "order";
@@ -453,17 +454,7 @@ function AddRelativeForm({
           )}
         </>
       ) : (
-        <>
-          <label htmlFor="existing">Person</label>
-          <select id="existing" value={existingId} onChange={(e) => setExistingId(e.target.value)} required>
-            <option value="">Choose…</option>
-            {candidates.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.data.name} (gen {p.data.generation})
-              </option>
-            ))}
-          </select>
-        </>
+        <PersonPicker candidates={candidates} byId={byId} value={existingId} onChange={setExistingId} />
       )}
 
       {relation !== "partner" && (

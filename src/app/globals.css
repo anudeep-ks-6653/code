@@ -183,8 +183,8 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
 .legend {
   position: absolute;
   bottom: 16px;
-  right: 16px;
-  z-index: 10; /* above the chart's card layer */
+  left: 16px;
+  z-index: 10; /* above the tree */
   background: var(--surface-glass);
   backdrop-filter: blur(6px);
   border: 1px solid var(--border);
@@ -212,33 +212,62 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
   .app-header { padding: 0 16px; }
 }
 
-/* family-chart overrides: transparent canvas so the background shows, and our own cards */
-.f3.family-chart {
-  --background-color: transparent;
-  --text-color: var(--text);
-  background: transparent;
-  width: 100%;
-  height: 100%;
-  max-height: none;
+/* ---------------------------------------------------------------------------
+   Tree canvas: pan/zoom viewport, cards, and the alternating layout
+   --------------------------------------------------------------------------- */
+.tree-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
 }
-/* One card per person, or per couple (husband / Father left, wife / Mother right). */
-.f3 .fc-card {
-  width: 280px;
-  min-height: 112px;
+.tree-viewport:active { cursor: grabbing; }
+.tree-canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; width: max-content; padding: 0 0 80px; }
+.tree-canvas.animate { transition: transform 0.45s ease; }
+.tree-zoom {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface-glass);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  font-size: 0.85rem;
+  cursor: default;
+}
+.tree-zoom button { min-height: 32px; min-width: 32px; padding: 2px 10px; border: none; background: transparent; box-shadow: none; }
+.tree-zoom button:hover:not(:disabled) { background: var(--surface); box-shadow: none; }
+.tree-zoom span { min-width: 44px; text-align: center; color: var(--muted); }
+
+/* Cards: one per person, or per couple (husband / Father left, wife / Mother right). Fixed
+   height (128px) so the connecting lines can meet every card at the same point. */
+.fc-card {
+  height: 128px;
   border-radius: 18px;
   border: 2px solid transparent;
-  padding: 8px 8px 10px;
+  padding: 6px 8px 8px;
   color: var(--text);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
   box-shadow: 0 1px 2px rgba(60, 50, 30, 0.1), 0 4px 12px rgba(60, 50, 30, 0.08);
+  position: relative;
+  flex: none;
 }
-/* A single person's card is narrower; it stays centred on the same spot. */
-.f3 .fc-card:not(.fc-couple-card) { width: 190px; }
-.f3 .fc-members { display: flex; width: 100%; gap: 4px; justify-content: center; }
-.f3 .fc-member {
+.fc-card.fc-root { box-shadow: 0 0 0 3px var(--gold), 0 6px 16px rgba(60, 50, 30, 0.15); }
+.fc-members { display: flex; width: 100%; gap: 4px; justify-content: center; }
+.fc-member {
+  all: unset;
+  box-sizing: border-box;
   flex: 1 1 0;
   min-width: 0;
   max-width: 180px;
@@ -246,32 +275,33 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 4px 6px 3px;
+  padding: 3px 6px 2px;
   border-radius: 12px;
   cursor: pointer;
   transition: background-color 0.15s;
 }
-.f3 .fc-member:hover { background-color: rgba(255, 255, 255, 0.4); }
-.f3 .fc-couple-card .fc-member + .fc-member { box-shadow: -1px 0 0 rgba(60, 50, 30, 0.12); }
-.f3 .fc-member.fc-selected { outline: 2px solid var(--accent); outline-offset: -2px; background-color: rgba(255, 255, 255, 0.5); }
-.f3 .fc-member.fc-placeholder { font-style: italic; opacity: 0.8; }
-.f3 .fc-avatar {
+.fc-member:hover { background-color: rgba(255, 255, 255, 0.4); }
+.fc-member:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.fc-couple-card .fc-member + .fc-member { box-shadow: -1px 0 0 rgba(60, 50, 30, 0.12); }
+.fc-member.fc-selected { outline: 2px solid var(--accent); outline-offset: -2px; background-color: rgba(255, 255, 255, 0.5); }
+.fc-member.fc-placeholder { font-style: italic; opacity: 0.8; }
+.fc-avatar {
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   background: rgba(255, 253, 246, 0.85);
   border: 2px solid var(--gold);
   font-family: var(--font-serif-stack);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   color: #4f4636;
   margin-bottom: 3px;
 }
-.f3 .fc-name {
+.fc-name {
   font-family: var(--font-serif-stack);
-  font-size: 0.95rem;
+  font-size: 0.93rem;
   line-height: 1.15;
   max-width: 100%;
   overflow: hidden;
@@ -280,28 +310,55 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
 }
-.f3 .fc-meta { font-size: 0.6rem; letter-spacing: 0.12em; text-transform: uppercase; color: #5f594d; margin-top: 2px; white-space: nowrap; }
-.f3 .card-main .fc-card { box-shadow: 0 0 0 3px var(--gold), 0 6px 16px rgba(60, 50, 30, 0.15); }
-.f3 .fc-toggle {
+.fc-meta { font-size: 0.58rem; letter-spacing: 0.12em; text-transform: uppercase; color: #5f594d; margin-top: 2px; white-space: nowrap; }
+.fc-toggle {
   font: inherit;
   font-size: 0.68rem;
   letter-spacing: 0.04em;
   min-height: 0;
-  padding: 2px 10px;
+  padding: 1px 10px;
   border-radius: 999px;
   border: 1px solid rgba(74, 90, 76, 0.35);
   background: rgba(255, 253, 246, 0.9);
   color: var(--accent);
-  cursor: pointer;
   white-space: nowrap;
-  pointer-events: auto;
 }
-.f3 .fc-toggle:hover { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-.f3 .fc-toggle.open { color: var(--muted); }
-/* Lines: family-chart draws them white for a dark theme; make them visible on ours. */
-.f3.family-chart path.link { stroke: #8c8170; stroke-width: 1.5px; }
-.f3.family-chart path.link.fc-generation-link { stroke: #6f6452; }
-.f3.family-chart .fc-arrow-head { fill: #6f6452; }
+.fc-toggle:hover:not(:disabled) { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.fc-toggle.open { color: var(--muted); }
+
+/* A card plus, for someone who remarried, their spouses joined by short lines. */
+.tree-unit { display: flex; align-items: center; }
+.tree-spouse { display: flex; align-items: center; }
+.tree-spouse-line { width: 22px; border-top: 2px dashed var(--line); }
+
+/* Lines and arrows. Every card's top-left corner is where its branch starts, and cards are
+   128px tall, so the lines meet children at a known point. */
+.tree-canvas { --line: #7d725f; --mid: 64px; /* half the card height */ }
+.tree-branch { display: flex; align-items: flex-start; }
+.tree-branch-down { flex-direction: column; }
+.tree-branch-across { flex-direction: row; }
+.tree-kid { position: relative; }
+.tree-arrow { position: absolute; width: 0; height: 0; border: 6px solid transparent; }
+
+/* Down: children listed below the parent, joined by a rail from the parent's centre. */
+.tree-kids-down { position: relative; margin-left: calc(var(--pcw) / 2 - 1px); padding-top: 18px; }
+.tree-kids-down::before { content: ""; position: absolute; left: 0; top: 0; height: 18px; border-left: 2px solid var(--line); }
+.tree-kids-down > .tree-kid { padding-left: 34px; padding-bottom: 16px; }
+.tree-kids-down > .tree-kid:last-child { padding-bottom: 0; }
+.tree-kids-down > .tree-kid::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 2px solid var(--line); }
+.tree-kids-down > .tree-kid:last-child::before { bottom: auto; height: var(--mid); }
+.tree-kids-down > .tree-kid::after { content: ""; position: absolute; left: 0; top: calc(var(--mid) - 1px); width: 24px; border-top: 2px solid var(--line); }
+.tree-kids-down > .tree-kid > .tree-arrow { left: 22px; top: calc(var(--mid) - 6px); border-left: 9px solid var(--line); border-right: 0; }
+
+/* Across: children in a row to the right of the parent, under a rail from the parent's side. */
+.tree-kids-across { position: relative; display: flex; align-items: flex-start; margin-left: 44px; margin-top: var(--mid); }
+.tree-kids-across::before { content: ""; position: absolute; left: -44px; top: -1px; width: 44px; border-top: 2px solid var(--line); }
+.tree-kids-across > .tree-kid { padding-top: 30px; padding-right: 28px; }
+.tree-kids-across > .tree-kid:last-child { padding-right: 0; }
+.tree-kids-across > .tree-kid::before { content: ""; position: absolute; left: 0; right: 0; top: -1px; border-top: 2px solid var(--line); }
+.tree-kids-across > .tree-kid:last-child::before { right: auto; width: calc(var(--cw) / 2); }
+.tree-kids-across > .tree-kid::after { content: ""; position: absolute; left: calc(var(--cw) / 2 - 1px); top: 0; height: 20px; border-left: 2px solid var(--line); }
+.tree-kids-across > .tree-kid > .tree-arrow { left: calc(var(--cw) / 2 - 6px); top: 19px; border-top: 9px solid var(--line); border-bottom: 0; }
 
 /* Sortable children list */
 .sortable-list { list-style: none; margin: 8px 0; padding: 0; }
@@ -366,3 +423,34 @@ table.list th { font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppe
 .note-editor { margin: 6px 0 8px; }
 .note-editor textarea { min-height: 56px; margin-bottom: 6px; }
 .note-editor button { min-height: 34px; padding: 4px 12px; font-size: 0.85rem; }
+
+/* Search-as-you-type person picker */
+.picker-label { display: block; font-weight: 500; font-size: 0.92rem; margin: 12px 0 5px; }
+.picker-results {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #fffdf8;
+  box-shadow: var(--shadow);
+  max-height: 280px;
+  overflow-y: auto;
+  line-height: 1.3;
+}
+.picker-results li { padding: 8px 10px; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; }
+.picker-results li.active { background: #efe6d2; }
+.picker-results li.picker-empty { cursor: default; }
+.picker-name { font-weight: 500; }
+.picker-meta { font-size: 0.8rem; color: var(--muted); }
+.picker-chosen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: #fffdf8;
+  line-height: 1.35;
+}

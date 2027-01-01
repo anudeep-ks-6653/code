@@ -21,6 +21,9 @@ const people: P[] = [
   { key: "hana", name: "Hana Example", gender: "F", order: 1 }, // half-sister of Felix
   { key: "ivan", name: "Ivan Sample", gender: "M" }, // Dana's partner
   { key: "jo", name: "Jo Sample", gender: "U", order: 0 }, // adopted
+  { key: "lila", name: "Lila New", gender: "F" }, // Felix's wife
+  { key: "kiran", name: "Kiran Example", gender: "M", order: 0 },
+  { key: "maya", name: "Maya Example", gender: "F", order: 1 },
 ];
 const links: [string, string, "birth" | "adoptive" | "step"][] = [
   ["arthur", "colin", "birth"],
@@ -34,12 +37,17 @@ const links: [string, string, "birth" | "adoptive" | "step"][] = [
   ["grace", "felix", "step"],
   ["dana", "jo", "adoptive"],
   ["ivan", "jo", "adoptive"],
+  ["felix", "kiran", "birth"],
+  ["lila", "kiran", "birth"],
+  ["felix", "maya", "birth"],
+  ["lila", "maya", "birth"],
 ];
 const partners: [string, string][] = [
   ["arthur", "beatrice"],
   ["colin", "erin"],
   ["colin", "grace"],
   ["dana", "ivan"],
+  ["felix", "lila"],
 ];
 
 async function main() {

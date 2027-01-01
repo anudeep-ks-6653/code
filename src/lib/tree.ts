@@ -1,6 +1,6 @@
 /**
  * Pure tree logic shared by the server (and tests): turns database rows into the
- * format family-chart expects, works out generations and "Unknown" placeholders.
+ * format the tree view uses, works out generations and "Unknown" placeholders.
  */
 import type { Gender, ParentType } from "@/db/schema";
 
@@ -293,7 +293,7 @@ export function buildChartData(people: PersonRow[], links: LinkRow[], partners: 
     person.rels.children.sort((a, b) => compareSiblings(byId.get(a)!.data, byId.get(b)!.data));
   }
 
-  // family-chart centres on the first person; start with the oldest living-tree member.
+  // Oldest generation first, placeholders last.
   return [...byId.values()].sort(
     (a, b) =>
       Number(a.data.placeholder) - Number(b.data.placeholder) ||
