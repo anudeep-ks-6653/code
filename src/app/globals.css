@@ -479,3 +479,27 @@ table.list th { font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppe
 .tree-kids-down > .tree-kid.dup::after { border-top-style: dotted; opacity: 0.55; }
 .tree-kids-across > .tree-kid.dup::after { border-left-style: dotted; opacity: 0.55; }
 .tree-kid.dup > .tree-arrow { opacity: 0.45; }
+
+/* Someone with several spouses: each spouse has a colour, shared by their children. */
+.fc-card.fc-grouped { box-shadow: inset 6px 0 0 var(--grp), 0 1px 2px rgba(60, 50, 30, 0.1), 0 4px 12px rgba(60, 50, 30, 0.08); }
+.tree-spouse .fc-card.fc-grouped { box-shadow: 0 0 0 3px var(--grp), 0 4px 12px rgba(60, 50, 30, 0.1); }
+.fc-group-tag {
+  position: absolute;
+  top: -9px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6rem;
+  letter-spacing: 0.06em;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--grp);
+  color: #fff;
+}
+.tree-spouse-line.grouped { border-top-color: var(--grp); border-top-width: 3px; }
+.tree-kids-down > .tree-kid.grouped::after { border-top-color: var(--grp); border-top-width: 3px; }
+.tree-kids-across > .tree-kid.grouped::after { border-left-color: var(--grp); border-left-width: 3px; }
+.tree-kids-down > .tree-kid.grouped > .tree-arrow { border-left-color: var(--grp); }
+.tree-kids-across > .tree-kid.grouped > .tree-arrow { border-top-color: var(--grp); }

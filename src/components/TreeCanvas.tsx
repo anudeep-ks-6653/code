@@ -24,6 +24,11 @@ function initials(name: string) {
   return letters.toUpperCase();
 }
 
+/** Accent colours that tell apart the spouses of someone who married more than once. */
+const SPOUSE_COLOURS = ["#2f7f8a", "#b04a6e", "#8a6d1f", "#5b5fb0", "#4f8a3a"];
+
+type Group = { colour: string; label: string };
+
 const cardWidth = (node: DisplayNode) => (node.data.members.length > 1 ? COUPLE_W : SINGLE_W);
 
 /** One branch as it will be drawn: a card, spouses beside it (if remarried) and open children. */
@@ -39,6 +44,10 @@ type Branch = {
    * couple also appears under the spouse's parents, faded, without their children.
    */
   duplicate?: boolean;
+  /** For a child of someone with several spouses: which spouse is the other parent. */
+  group?: Group;
+  /** For someone with several spouses: each spouse's colour and tag, in order. */
+  spouseGroups?: Group[];
 };
 
 function buildBranch(
@@ -77,8 +86,21 @@ function buildBranch(
       )
       .map((c) => buildBranch(c.id, depth + 1, byNode, isOpen, seen, memberIds))
       .filter((b): b is Branch => Boolean(b));
+    if (spouses.length > 1) {
+      // Colour each child by the spouse who is their other parent.
+      for (const kid of kids) {
+        const i = spouseIndex(kid.node);
+        if (i < spouses.length) {
+          kid.group = { colour: SPOUSE_COLOURS[i % SPOUSE_COLOURS.length], label: `with ${spouses[i].data.name}` };
+        }
+      }
+    }
   }
-  return { node, depth, spouses, kids, parentIds };
+  const spouseGroups =
+    spouses.length > 1
+      ? spouses.map((_, i) => ({ colour: SPOUSE_COLOURS[i % SPOUSE_COLOURS.length], label: `Spouse ${i + 1}` }))
+      : undefined;
+  return { node, depth, spouses, kids, parentIds, spouseGroups };
 }
 
 type CardProps = {
@@ -90,6 +112,8 @@ type CardProps = {
   /** Person ids of the parent card above, so their own child is shown on the left. */
   parentIds?: string[];
   duplicate?: boolean;
+  /** Spouse colour: on a spouse's card, and on the cards of that spouse's children. */
+  group?: Group;
   onSelect: (id: string) => void;
   onToggle: (id: string) => void;
 };
@@ -102,6 +126,7 @@ function Card({
   showToggle = true,
   parentIds = [],
   duplicate,
+  group,
   onSelect,
   onToggle,
 }: CardProps) {
@@ -114,9 +139,10 @@ function Card({
     <div
       className={`fc-card${node.data.members.length > 1 ? " fc-couple-card" : ""}${isRoot ? " fc-root" : ""}${
         duplicate ? " fc-duplicate" : ""
-      }`}
-      style={{ background: colour, borderColor: colour, width: cardWidth(node) }}
+      }${group ? " fc-grouped" : ""}`}
+      style={{ background: colour, borderColor: colour, width: cardWidth(node), ...(group ? { "--grp": group.colour } : {}) } as CSSProperties}
     >
+      {group && <span className="fc-group-tag">{group.label}</span>}
       {duplicate && (
         <span className="fc-dup-tag" title="This card is also shown in another branch, with their children">
           Also shown
@@ -161,7 +187,7 @@ function Card({
   );
 }
 
-type BranchViewProps = Omit<CardProps, "node" | "isRoot" | "showToggle" | "parentIds" | "duplicate"> & {
+type BranchViewProps = Omit<CardProps, "node" | "isRoot" | "showToggle" | "parentIds" | "duplicate" | "group"> & {
   branch: Branch;
   isRoot?: boolean;
 };
@@ -174,13 +200,23 @@ function BranchView({ branch, isRoot, ...rest }: BranchViewProps) {
   const across = branch.depth % 2 === 1;
   const unit = (
     <div className="tree-unit">
-      <Card node={branch.node} isRoot={isRoot} parentIds={branch.parentIds} duplicate={branch.duplicate} {...rest} />
-      {branch.spouses.map((s) => (
-        <div className="tree-spouse" key={s.id}>
-          <span className="tree-spouse-line" aria-hidden="true" />
-          <Card node={s} showToggle={false} {...rest} />
-        </div>
-      ))}
+      <Card
+        node={branch.node}
+        isRoot={isRoot}
+        parentIds={branch.parentIds}
+        duplicate={branch.duplicate}
+        group={branch.group}
+        {...rest}
+      />
+      {branch.spouses.map((s, i) => {
+        const g = branch.spouseGroups?.[i];
+        return (
+          <div className="tree-spouse" key={s.id} style={g ? ({ "--grp": g.colour } as CSSProperties) : undefined}>
+            <span className={`tree-spouse-line${g ? " grouped" : ""}`} aria-hidden="true" />
+            <Card node={s} showToggle={false} group={g} {...rest} />
+          </div>
+        );
+      })}
     </div>
   );
   if (!branch.kids || branch.kids.length === 0) return <div className="tree-branch">{unit}</div>;
@@ -191,9 +227,9 @@ function BranchView({ branch, isRoot, ...rest }: BranchViewProps) {
       <div className={across ? "tree-kids-across" : "tree-kids-down"} style={{ "--pcw": `${parentW}px` } as CSSProperties}>
         {branch.kids.map((kid) => (
           <div
-            className={`tree-kid${kid.duplicate ? " dup" : ""}`}
+            className={`tree-kid${kid.duplicate ? " dup" : ""}${kid.group ? " grouped" : ""}`}
             key={kid.node.id}
-            style={{ "--cw": `${cardWidth(kid.node)}px` } as CSSProperties}
+            style={{ "--cw": `${cardWidth(kid.node)}px`, ...(kid.group ? { "--grp": kid.group.colour } : {}) } as CSSProperties}
           >
             <i className="tree-arrow" aria-hidden="true" />
             <BranchView branch={kid} {...rest} />
