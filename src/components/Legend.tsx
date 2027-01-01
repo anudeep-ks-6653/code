@@ -17,6 +17,9 @@ export default function Legend() {
           Deceased † (border shows generation)
         </li>
       </ul>
+      <p style={{ margin: "6px 0 0" }}>
+        <span aria-hidden="true">↓</span> Arrows point from parents to children
+      </p>
       <p className="muted" style={{ margin: "4px 0 0" }}>
         Colours repeat from generation 6.
       </p>

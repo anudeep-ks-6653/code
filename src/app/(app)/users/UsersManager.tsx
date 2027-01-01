@@ -81,7 +81,7 @@ export default function UsersManager({ accounts, meId }: { accounts: Acc[]; meId
       </table>
 
       <form
-        className="card"
+        className="box"
         style={{ marginTop: 24 }}
         onSubmit={async (e) => {
           e.preventDefault();

@@ -65,7 +65,7 @@ legend { padding: 0 4px; font-weight: 500; }
 .muted { color: var(--muted); }
 .error { color: var(--danger); margin: 8px 0; }
 .success { color: var(--ok); margin: 8px 0; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
 
 /* Header */
 .app-header {
@@ -145,6 +145,13 @@ legend { padding: 0 4px; font-weight: 500; }
 }
 .f3 .fc-name { font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .f3 .fc-meta { font-size: 0.75rem; color: #3b4048; margin-top: 2px; }
+/* One box behind each couple so they read as a single unit. */
+.f3.family-chart g.fc-couples { transition: opacity 0.25s ease-in; }
+.f3.family-chart rect.fc-couple { fill: rgba(255, 255, 255, 0.75); stroke: #a8a29e; stroke-width: 1.5px; }
+/* Lines: family-chart draws them white for a dark theme; make them visible on ours. */
+.f3.family-chart path.link { stroke: #6b7280; stroke-width: 1.5px; }
+.f3.family-chart path.link.fc-generation-link { stroke: #4b5563; }
+.f3.family-chart .fc-arrow-head { fill: #4b5563; }
 .f3 .fc-card.fc-placeholder { border-style: dashed; border-color: #888; background: #f1f1f1; font-style: italic; }
 .f3 .card-main .fc-card { box-shadow: 0 0 0 3px var(--accent); }
 .f3 .fc-card.fc-selected { outline: 3px solid #1f2328; outline-offset: 2px; }
@@ -181,4 +188,4 @@ table.list th, table.list td { text-align: left; padding: 10px 8px; border-botto
 }
 
 .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
-.login-wrap .card { width: 100%; max-width: 360px; }
+.login-wrap .box { width: 100%; max-width: 360px; }

@@ -45,14 +45,14 @@ async function insertParentLink(tx: Tx, links: LinkRow[], link: LinkRow) {
 }
 
 async function insertPartnership(tx: Tx, a: string, b: string) {
-  if (a === b) throw new UserError("A person can't be their own partner.");
+  if (a === b) throw new UserError("A person can't be their own spouse.");
   const [personAId, personBId] = orderPair(a, b);
   const inserted = await tx
     .insert(partnership)
     .values({ personAId, personBId })
     .onConflictDoNothing()
     .returning();
-  if (inserted.length === 0) throw new UserError("They are already partners.");
+  if (inserted.length === 0) throw new UserError("They are already spouses.");
 }
 
 // ---------------------------------------------------------------------------
@@ -75,66 +75,88 @@ export async function addFirstMember(input: PersonFields): Promise<ActionResult<
   });
 }
 
+const MAX_NEW_AT_ONCE = 20;
+
 const addRelativeSchema = z
   .object({
     anchorId: id,
     relation: z.enum(["parent", "child", "partner"]),
     existingId: id.optional(),
-    newPerson: personFields.optional(),
+    /** One or more new people, all added with the same relationship. */
+    newPeople: z.array(personFields).min(1).max(MAX_NEW_AT_ONCE, `Add at most ${MAX_NEW_AT_ONCE} people at once.`).optional(),
     parentType: z.enum(["birth", "adoptive", "step"]).default("birth"),
-    /** When adding a child: the anchor's partner who is the other parent, if any. */
+    /** When adding children: the anchor's spouse who is the other parent, if any. */
     otherParentId: id.optional(),
     otherParentType: z.enum(["birth", "adoptive", "step"]).default("birth"),
   })
-  .refine((v) => Boolean(v.existingId) !== Boolean(v.newPerson), {
+  .refine((v) => Boolean(v.existingId) !== Boolean(v.newPeople), {
     message: "Choose someone already in the tree or enter new details.",
+  })
+  .refine((v) => v.relation !== "parent" || (v.newPeople?.length ?? 1) <= 2, {
+    message: "A person can have at most two parents added at once.",
   });
 export type AddRelativeInput = z.input<typeof addRelativeSchema>;
 
-export async function addRelative(input: AddRelativeInput): Promise<ActionResult<string>> {
+/**
+ * Adds one existing person, or one or more new people, as parents, children or
+ * spouses of the anchor. Everything is saved together or not at all.
+ */
+export async function addRelative(input: AddRelativeInput): Promise<ActionResult<string[]>> {
   return run(async () => {
     await assertAdmin();
     const v = addRelativeSchema.parse(input);
-    const relativeId = await withTreeLock(async (tx) => {
+    const relativeIds = await withTreeLock(async (tx) => {
       await requireActivePerson(tx, v.anchorId);
+      if (v.otherParentId) await requireActivePerson(tx, v.otherParentId);
       const { links } = await loadFamily(tx);
+      const otherParent = v.relation === "child" && v.otherParentId ? v.otherParentId : undefined;
+      if (otherParent) {
+        // The other parent must be one of the anchor's spouses.
+        const [personAId, personBId] = orderPair(v.anchorId, otherParent);
+        const [pair] = await tx
+          .select()
+          .from(partnership)
+          .where(and(eq(partnership.personAId, personAId), eq(partnership.personBId, personBId)));
+        if (!pair) throw new UserError("The other parent must be this person's spouse. Reload the page.");
+      }
 
-      let relId: string;
+      let relIds: string[];
       if (v.existingId) {
         await requireActivePerson(tx, v.existingId);
-        relId = v.existingId;
+        relIds = [v.existingId];
       } else {
-        const order =
-          v.relation === "child"
-            ? await nextSiblingOrder(tx, [v.anchorId, ...(v.otherParentId ? [v.otherParentId] : [])])
-            : 0;
-        const [row] = await tx
+        // New children go to the end of the list, in the order they were entered.
+        const firstOrder =
+          v.relation === "child" ? await nextSiblingOrder(tx, [v.anchorId, ...(otherParent ? [otherParent] : [])]) : 0;
+        const rows = await tx
           .insert(person)
-          .values({ ...v.newPerson!, siblingOrder: order })
+          .values(v.newPeople!.map((p, i) => ({ ...p, siblingOrder: v.relation === "child" ? firstOrder + i : 0 })))
           .returning({ id: person.id });
-        relId = row.id;
+        relIds = rows.map((r) => r.id);
       }
 
-      if (v.relation === "parent") {
-        await insertParentLink(tx, links, { parentId: relId, childId: v.anchorId, type: v.parentType });
-      } else if (v.relation === "child") {
-        await insertParentLink(tx, links, { parentId: v.anchorId, childId: relId, type: v.parentType });
-        if (v.otherParentId) {
-          await requireActivePerson(tx, v.otherParentId);
-          await insertParentLink(tx, links, { parentId: v.otherParentId, childId: relId, type: v.otherParentType });
+      for (const relId of relIds) {
+        if (v.relation === "parent") {
+          await insertParentLink(tx, links, { parentId: relId, childId: v.anchorId, type: v.parentType });
+        } else if (v.relation === "child") {
+          await insertParentLink(tx, links, { parentId: v.anchorId, childId: relId, type: v.parentType });
+          if (otherParent) {
+            await insertParentLink(tx, links, { parentId: otherParent, childId: relId, type: v.otherParentType });
+          }
+        } else {
+          await insertPartnership(tx, v.anchorId, relId);
         }
-        if (v.existingId) {
-          // An existing person moved under a new parent goes to the end of that list.
-          const order = await nextSiblingOrder(tx, [v.anchorId]);
-          await tx.update(person).set({ siblingOrder: order }).where(eq(person.id, relId));
-        }
-      } else {
-        await insertPartnership(tx, v.anchorId, relId);
       }
-      return relId;
+
+      if (v.existingId && v.relation === "child") {
+        // An existing person moved under a new parent goes to the end of that list.
+        const order = await nextSiblingOrder(tx, [v.anchorId]);
+        await tx.update(person).set({ siblingOrder: order }).where(eq(person.id, v.existingId));
+      }
+      return relIds;
     });
     refresh();
-    return relativeId;
+    return relativeIds;
   });
 }
 

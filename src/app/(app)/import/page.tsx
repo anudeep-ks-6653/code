@@ -6,12 +6,12 @@ export default async function ImportPage() {
   return (
     <div className="page stack">
       <h1>Import and export</h1>
-      <section className="card">
+      <section className="box">
         <h2>Export a backup</h2>
         <p className="muted">Downloads everyone (including removed people) and all relationships as JSON. Accounts are not included.</p>
         <a className="button" href="/api/export">Download backup</a>
       </section>
-      <section className="card">
+      <section className="box">
         <h2>Import from Family Echo</h2>
         <ol>
           <li>In Family Echo, download the family in GEDCOM format.</li>

@@ -12,7 +12,7 @@ export default function PasswordForm() {
 
   return (
     <form
-      className="card"
+      className="box"
       onSubmit={async (e) => {
         e.preventDefault();
         if (next !== confirmNext) {

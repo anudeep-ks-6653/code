@@ -37,7 +37,7 @@ function EmptyTree({ isAdmin }: { isAdmin: boolean }) {
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="empty-tree">
-      <div className="card" style={{ maxWidth: 380, width: "100%" }}>
+      <div className="box" style={{ maxWidth: 380, width: "100%" }}>
         <h1>The tree is empty</h1>
         {!isAdmin && <p className="muted">An admin hasn&apos;t added anyone yet.</p>}
         {isAdmin && !adding && (

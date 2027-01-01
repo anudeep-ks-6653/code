@@ -25,12 +25,17 @@ type Props = {
 
 const GENDER_LABEL = { M: "Male", F: "Female", U: "Not stated" } as const;
 const TYPE_LABEL: Record<ParentType, string> = { birth: "Birth", adoptive: "Adoptive", step: "Step" };
+const SPOUSE_LABEL = { F: "Wife", M: "Husband", U: "Spouse" } as const;
+const MAX_ROWS = 20; // matches the server's limit for one save
+const NO_OTHER_PARENT = "__none";
+const emptyFields = (): Fields => ({ name: "", gender: "U", deceased: false });
 
 export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) {
   const [mode, setMode] = useState<Mode>("view");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const name = (id: string) => byId.get(id)?.data.name ?? "Unknown";
+  const spouseLabel = (id: string) => SPOUSE_LABEL[byId.get(id)?.data.gender ?? "U"];
   const d = person.data;
 
   async function act(fn: () => Promise<ActionResult<unknown>>, after?: () => void) {
@@ -56,7 +61,7 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
           This person was removed. They are shown as “Unknown” so the tree stays connected.
           {isAdmin && " Restore them from the Removed page."}
         </p>
-        <RelativeLists person={person} name={name} onSelect={onSelect} />
+        <RelativeLists person={person} name={name} spouseLabel={spouseLabel} onSelect={onSelect} />
       </div>
     );
   }
@@ -85,7 +90,7 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
               <button onClick={() => setMode("edit")}>Edit</button>
               <button onClick={() => setMode("parent")}>Add parent</button>
               <button onClick={() => setMode("child")}>Add child</button>
-              <button onClick={() => setMode("partner")}>Add partner</button>
+              <button onClick={() => setMode("partner")}>Add spouse</button>
               {person.rels.children.length > 1 && <button onClick={() => setMode("order")}>Order children</button>}
               <button className="danger" onClick={() => setMode("remove")}>
                 Remove
@@ -95,6 +100,7 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
           <RelativeLists
             person={person}
             name={name}
+            spouseLabel={spouseLabel}
             onSelect={onSelect}
             admin={
               isAdmin
@@ -144,7 +150,9 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
               <li key={`p${id}`}>Child of {name(id)}</li>
             ))}
             {person.rels.spouses.map((id) => (
-              <li key={`s${id}`}>Partner of {name(id)}</li>
+              <li key={`s${id}`}>
+                {SPOUSE_LABEL[d.gender]} of {name(id)}
+              </li>
             ))}
             {person.rels.children.map((id) => (
               <li key={`c${id}`}>Parent of {name(id)}</li>
@@ -194,11 +202,13 @@ type AdminLinkActions = {
 function RelativeLists({
   person,
   name,
+  spouseLabel,
   onSelect,
   admin,
 }: {
   person: ChartPerson;
   name: (id: string) => string;
+  spouseLabel: (id: string) => string;
   onSelect: (id: string) => void;
   admin?: AdminLinkActions;
 }) {
@@ -259,9 +269,12 @@ function RelativeLists({
           type !== "birth" && <span className="muted"> ({TYPE_LABEL[type].toLowerCase()})</span>
         );
       })}
-      {section("Partners", person.rels.spouses, (id) =>
-        admin ? unlink(() => admin.unlinkPartner(id), `Unlink partner ${name(id)}`) : null,
-      )}
+      {section(person.rels.spouses.length > 1 ? "Spouses" : "Spouse", person.rels.spouses, (id) => (
+        <>
+          <span className="muted"> ({spouseLabel(id).toLowerCase()})</span>
+          {admin && unlink(() => admin.unlinkPartner(id), `Unlink ${spouseLabel(id).toLowerCase()} ${name(id)}`)}
+        </>
+      ))}
       {section("Children", person.rels.children, (id) =>
         admin ? unlink(() => admin.unlinkChild(id), `Unlink child ${name(id)}`) : null,
       )}
@@ -273,7 +286,7 @@ function RelativeLists({
 
 type AddInput = {
   existingId?: string;
-  newPerson?: Fields;
+  newPeople?: Fields[];
   parentType?: ParentType;
   otherParentId?: string;
   otherParentType?: ParentType;
@@ -293,18 +306,36 @@ function AddRelativeForm({
   onCancel: () => void;
 }) {
   const [source, setSource] = useState<"new" | "existing">("new");
-  const [fields, setFields] = useState<Fields>({ name: "", gender: "U", deceased: false });
+  // Several new people can be added in one go; each row gets a stable key.
+  const [rows, setRows] = useState<{ key: number; fields: Fields }[]>([{ key: 0, fields: emptyFields() }]);
+  const [nextKey, setNextKey] = useState(1);
   const [existingId, setExistingId] = useState("");
   const [parentType, setParentTypeValue] = useState<ParentType>("birth");
-  const [otherParentId, setOtherParentId] = useState(person.rels.spouses[0] ?? "");
+  // One spouse: the child is mapped to them automatically. Several: the admin must pick one.
+  const spouses = person.rels.spouses;
+  const [otherParentId, setOtherParentId] = useState(spouses.length === 1 ? spouses[0] : "");
+  const needsOtherParent = relation === "child" && spouses.length > 1 && otherParentId === "";
   const [pending, setPending] = useState(false);
 
   const already = new Set([person.id, ...person.rels.parents, ...person.rels.children, ...person.rels.spouses]);
   const candidates = [...byId.values()]
     .filter((p) => !p.data.placeholder && !already.has(p.id))
     .sort((a, b) => a.data.name.localeCompare(b.data.name));
-  const title = { parent: "Add parent", child: "Add child", partner: "Add partner" }[relation];
-  const canSubmit = source === "new" ? fields.name.trim().length > 0 : Boolean(existingId);
+  const noun = { parent: ["parent", "parents"], child: ["child", "children"], partner: ["spouse", "spouses"] }[relation];
+  const maxRows = relation === "parent" ? Math.max(0, 2 - person.rels.parents.length) || 1 : MAX_ROWS;
+  const title = `Add ${source === "new" && rows.length > 1 ? noun[1] : noun[0]}`;
+  const named = rows.map((r) => ({ ...r.fields, name: r.fields.name.trim() })).filter((f) => f.name);
+  const canSubmit = (source === "new" ? named.length > 0 : Boolean(existingId)) && !needsOtherParent;
+  const submitLabel =
+    source === "new" && named.length > 1 ? `Add ${named.length} ${noun[1]}` : `Add ${noun[0]}`;
+
+  const updateRow = (key: number, fields: Fields) =>
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, fields } : r)));
+  const addRow = () => {
+    setRows((rs) => [...rs, { key: nextKey, fields: emptyFields() }]);
+    setNextKey((k) => k + 1);
+  };
+  const removeRow = (key: number) => setRows((rs) => rs.filter((r) => r.key !== key));
 
   return (
     <form
@@ -312,9 +343,11 @@ function AddRelativeForm({
         e.preventDefault();
         setPending(true);
         await onSubmit({
-          ...(source === "new" ? { newPerson: { ...fields, name: fields.name.trim() } } : { existingId }),
+          ...(source === "new" ? { newPeople: named } : { existingId }),
           parentType,
-          ...(relation === "child" && otherParentId ? { otherParentId, otherParentType: parentType } : {}),
+          ...(relation === "child" && otherParentId && otherParentId !== NO_OTHER_PARENT
+            ? { otherParentId, otherParentType: parentType }
+            : {}),
         });
         setPending(false);
       }}
@@ -324,7 +357,8 @@ function AddRelativeForm({
       </h3>
       <div className="row">
         <label className="inline">
-          <input type="radio" checked={source === "new"} onChange={() => setSource("new")} /> New person
+          <input type="radio" checked={source === "new"} onChange={() => setSource("new")} /> New{" "}
+          {maxRows > 1 ? "people" : "person"}
         </label>
         <label className="inline">
           <input
@@ -338,7 +372,38 @@ function AddRelativeForm({
       </div>
 
       {source === "new" ? (
-        <PersonFieldsForm embedded submitLabel="" onSubmit={async () => true} onChange={setFields} />
+        <>
+          {rows.map((row, i) => (
+            <fieldset key={row.key}>
+              <legend>
+                {rows.length > 1 ? `${noun[0][0].toUpperCase()}${noun[0].slice(1)} ${i + 1}` : "Details"}
+              </legend>
+              <PersonFieldsForm
+                embedded
+                submitLabel=""
+                initial={row.fields}
+                onSubmit={async () => true}
+                onChange={(f) => updateRow(row.key, f)}
+              />
+              {rows.length > 1 && (
+                <button type="button" className="link" onClick={() => removeRow(row.key)}>
+                  Remove this {noun[0]}
+                </button>
+              )}
+            </fieldset>
+          ))}
+          {rows.length < maxRows && (
+            <button type="button" onClick={addRow}>
+              + Add another {noun[0]}
+            </button>
+          )}
+          {rows.length > 1 && (
+            <p className="muted">
+              Everyone here is added with the same relationship{relation === "child" ? " and other parent" : ""}. Blank
+              rows are skipped.{relation === "child" ? " Children are placed in the order listed." : ""}
+            </p>
+          )}
+        </>
       ) : (
         <>
           <label htmlFor="existing">Person</label>
@@ -366,23 +431,50 @@ function AddRelativeForm({
         </>
       )}
 
-      {relation === "child" && person.rels.spouses.length > 0 && (
+      {relation === "child" && spouses.length > 0 && (
         <>
-          <label htmlFor="other">Other parent</label>
-          <select id="other" value={otherParentId} onChange={(e) => setOtherParentId(e.target.value)}>
-            {person.rels.spouses.map((id) => (
-              <option key={id} value={id}>
-                {byId.get(id)?.data.name ?? "Unknown"}
+          <label htmlFor="other">
+            {spouses.length > 1 ? `Which spouse is the other parent?` : "Other parent"}
+          </label>
+          <select
+            id="other"
+            value={otherParentId}
+            onChange={(e) => setOtherParentId(e.target.value)}
+            aria-invalid={needsOtherParent}
+            required={spouses.length > 1}
+          >
+            {spouses.length > 1 && (
+              <option value="" disabled>
+                Choose a spouse…
               </option>
-            ))}
-            <option value="">None / not in the tree</option>
+            )}
+            {spouses.map((id) => {
+              const sp = byId.get(id);
+              return (
+                <option key={id} value={id}>
+                  {sp?.data.name ?? "Unknown"} ({SPOUSE_LABEL[sp?.data.gender ?? "U"].toLowerCase()})
+                </option>
+              );
+            })}
+            <option value={NO_OTHER_PARENT}>No other parent in the tree</option>
           </select>
+          {spouses.length === 1 && otherParentId === spouses[0] && (
+            <p className="muted" style={{ margin: "4px 0 0" }}>
+              {source === "new" && named.length > 1 ? "They" : "The child"} will be added to both{" "}
+              {person.data.name} and {byId.get(spouses[0])?.data.name ?? "their spouse"}.
+            </p>
+          )}
+          {needsOtherParent && (
+            <p className="error" style={{ margin: "4px 0 0" }}>
+              {person.data.name} has {spouses.length} spouses. Choose which one is the other parent.
+            </p>
+          )}
         </>
       )}
 
       <div className="row" style={{ marginTop: 12 }}>
         <button type="submit" className="primary" disabled={pending || !canSubmit}>
-          {pending ? "Saving…" : "Add"}
+          {pending ? "Saving…" : submitLabel}
         </button>
         <button type="button" onClick={onCancel} disabled={pending}>
           Cancel
