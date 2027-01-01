@@ -150,3 +150,14 @@ test("couple under a parent: that parent's child on the left, spouse on the righ
   const founders = nodes.find((n) => n.id === nodeOf.get("mum"))!;
   assert.deepEqual(orderForParent(founders.data.members, []).map((m) => m.id), ["dad", "mum"]);
 });
+
+test("step-children carry their step-parents' names for the tag", async () => {
+  const { buildDisplayData } = await import("../src/lib/tree");
+  const people = [p("dad", { gender: "M" }), p("stepmum", { name: "Grace", gender: "F" } as never), p("kid")];
+  const data = buildChartData(people, [L("dad", "kid"), L("stepmum", "kid", "step")], [S("dad", "stepmum")]);
+  const { nodes, nodeOf } = buildDisplayData(data);
+  const kid = nodes.find((n) => n.id === nodeOf.get("kid"))!.data.members[0];
+  assert.deepEqual(kid.stepParents, ["Grace"]);
+  const dad = nodes.find((n) => n.id === nodeOf.get("dad"))!.data.members.find((m) => m.id === "dad")!;
+  assert.deepEqual(dad.stepParents, []);
+});

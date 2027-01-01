@@ -492,6 +492,8 @@ export type DisplayMember = {
   role: CoupleRole | null;
   /** Person ids of this member's parents (used to put a family's own child first). */
   parents: string[];
+  /** Names of anyone this member is linked to as a step-child. */
+  stepParents: string[];
 };
 
 /** One card in the chart: a single person, or a couple shown together. */
@@ -562,6 +564,9 @@ export function buildDisplayData(data: ChartPerson[]): { nodes: DisplayNode[]; n
           placeholder: m.data.placeholder,
           role: isCouple ? roleFor(m.data.gender, children.length > 0) : null,
           parents: m.rels.parents,
+          stepParents: m.rels.parents
+            .filter((pid) => m.data.parentTypes[pid] === "step")
+            .map((pid) => byId.get(pid)?.data.name ?? "Unknown"),
         })),
       },
       rels: {

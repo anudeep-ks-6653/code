@@ -274,6 +274,7 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
 .fc-member {
   all: unset;
   box-sizing: border-box;
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   max-width: 180px;
@@ -503,3 +504,19 @@ table.list th { font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppe
 .tree-kids-across > .tree-kid.grouped::after { border-left-color: var(--grp); border-left-width: 3px; }
 .tree-kids-down > .tree-kid.grouped > .tree-arrow { border-left-color: var(--grp); }
 .tree-kids-across > .tree-kid.grouped > .tree-arrow { border-top-color: var(--grp); }
+
+/* Step-children: a small tag on their half of the card (hover for whose). */
+.fc-step-tag {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  font-size: 0.56rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fffdf8;
+  border: 1px solid #b08d57;
+  color: #7a5a2a;
+  line-height: 1.5;
+}

@@ -170,6 +170,15 @@ function Card({
               {m.deceased && <span aria-label="deceased"> †</span>}
             </span>
             <span className="fc-meta">{m.role ? `${m.role} · Gen ${node.data.generation}` : `Gen ${node.data.generation}`}</span>
+            {m.stepParents.length > 0 && (
+              <span
+                className="fc-step-tag"
+                title={`Step-child of ${m.stepParents.join(" & ")}`}
+                aria-label={`Step-child of ${m.stepParents.join(" & ")}`}
+              >
+                Step
+              </span>
+            )}
           </button>
         ))}
       </div>
