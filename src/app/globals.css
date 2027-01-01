@@ -147,33 +147,30 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
 }
 /* Viewers don't get the details panel: the tree uses the full width. */
 .tree-layout.no-panel { grid-template-columns: 1fr; }
-.tree-area { position: relative; min-width: 0; }
-.tree-title {
-  position: absolute;
-  top: 20px;
-  left: 24px;
-  z-index: 2;
-  pointer-events: none;
-}
-.tree-title h1 { font-size: 2.2rem; margin: 0; }
-.tree-title p { margin: 4px 0 0; color: var(--muted); font-size: 0.95rem; }
-.tree-toolbar {
-  position: absolute;
-  top: 138px;
-  left: 24px;
-  right: 24px;
-  z-index: 10;
+.tree-area { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+/* Title and controls: their own strip above the tree, so they never cover cards. */
+.tree-head {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  pointer-events: none;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid rgba(207, 196, 171, 0.6);
+  background: rgba(250, 247, 240, 0.55);
+  backdrop-filter: blur(4px);
+  position: relative;
+  z-index: 3;
 }
-.tree-toolbar > * { pointer-events: auto; }
-.tree-toolbar button { background: var(--surface-glass); backdrop-filter: blur(6px); }
+.tree-title h1 { font-size: 2rem; margin: 0; }
+.tree-title p { margin: 2px 0 0; color: var(--muted); font-size: 0.92rem; }
+.tree-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tree-toolbar button { background: var(--surface-glass); }
 .tree-toolbar .toolbar-select { margin: 0; gap: 6px; font-size: 0.9rem; }
 .tree-toolbar .toolbar-select select { width: auto; max-width: 240px; min-height: 40px; border-radius: 999px; background: var(--surface-glass); }
-.tree-toolbar .tree-search { width: 220px; min-height: 40px; border-radius: 999px; background: var(--surface-glass); margin-left: auto; }
+.tree-toolbar .tree-search { width: 220px; min-height: 40px; border-radius: 999px; background: var(--surface-glass); }
+/* The tree's own area; only the small zoom control and colour key float over it. */
+.tree-stage { position: relative; flex: 1; min-height: 0; }
 .side-panel {
   border-left: 1px solid var(--border);
   background: var(--surface-glass);
@@ -205,13 +202,12 @@ legend { padding: 0 6px; font-weight: 500; font-size: 0.9rem; }
 .empty-tree { display: grid; place-items: center; height: 100%; text-align: center; padding: 16px; }
 
 @media (max-width: 760px) {
-  .tree-toolbar { top: 100px; left: 16px; right: 16px; }
-  .tree-toolbar .tree-search { margin-left: 0; width: 100%; }
   .tree-layout { grid-template-columns: 1fr; grid-template-rows: 62dvh auto; height: auto; }
   .tree-layout.no-panel { grid-template-rows: calc(100dvh - var(--header-h)); }
+  .tree-head { padding: 12px 16px; }
+  .tree-title h1 { font-size: 1.5rem; }
+  .tree-toolbar .tree-search { width: 100%; }
   .side-panel { border-left: none; border-top: 1px solid var(--border); padding: 20px 16px; }
-  .tree-title { top: 12px; left: 16px; }
-  .tree-title h1 { font-size: 1.6rem; }
   .app-header { padding: 0 16px; }
 }
 
@@ -464,3 +460,22 @@ table.list th { font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppe
   background: #fffdf8;
   line-height: 1.35;
 }
+
+/* A second copy of a card (e.g. cousins who married), shown faded with a light dotted line. */
+.fc-card.fc-duplicate { opacity: 0.7; border-style: dashed !important; border-color: #a89f8c !important; box-shadow: none; }
+.fc-dup-tag {
+  position: absolute;
+  top: -9px;
+  right: 10px;
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fffdf8;
+  border: 1px dashed #a89f8c;
+  color: var(--muted);
+}
+.tree-kids-down > .tree-kid.dup::after { border-top-style: dotted; opacity: 0.55; }
+.tree-kids-across > .tree-kid.dup::after { border-left-style: dotted; opacity: 0.55; }
+.tree-kid.dup > .tree-arrow { opacity: 0.45; }

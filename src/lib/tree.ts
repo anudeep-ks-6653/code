@@ -490,6 +490,8 @@ export type DisplayMember = {
   deceased: boolean;
   placeholder: boolean;
   role: CoupleRole | null;
+  /** Person ids of this member's parents (used to put a family's own child first). */
+  parents: string[];
 };
 
 /** One card in the chart: a single person, or a couple shown together. */
@@ -559,6 +561,7 @@ export function buildDisplayData(data: ChartPerson[]): { nodes: DisplayNode[]; n
           deceased: m.data.deceased,
           placeholder: m.data.placeholder,
           role: isCouple ? roleFor(m.data.gender, children.length > 0) : null,
+          parents: m.rels.parents,
         })),
       },
       rels: {
@@ -569,4 +572,14 @@ export function buildDisplayData(data: ChartPerson[]): { nodes: DisplayNode[]; n
     };
   });
   return { nodes, nodeOf };
+}
+
+/**
+ * Orders a card's members for display under a parent: that parent's own child on the
+ * left, their spouse on the right. Without a parent (founders) the order is unchanged.
+ */
+export function orderForParent(members: DisplayMember[], parentIds: string[]): DisplayMember[] {
+  if (members.length < 2 || parentIds.length === 0) return members;
+  const isChild = (m: DisplayMember) => m.parents.some((p) => parentIds.includes(p));
+  return [...members].sort((a, b) => Number(isChild(b)) - Number(isChild(a)));
 }

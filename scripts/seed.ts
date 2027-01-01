@@ -48,6 +48,7 @@ const partners: [string, string][] = [
   ["colin", "grace"],
   ["dana", "ivan"],
   ["felix", "lila"],
+  ["hana", "jo"], // first cousins: shows a duplicate card under the second family
 ];
 
 async function main() {

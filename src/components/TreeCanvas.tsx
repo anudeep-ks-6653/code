@@ -5,6 +5,7 @@ import {
   DECEASED_COLOUR,
   buildDisplayData,
   generationColour,
+  orderForParent,
   type ChartPerson,
   type DisplayNode,
 } from "@/lib/tree";
@@ -13,9 +14,9 @@ const COUPLE_W = 280;
 const SINGLE_W = 190;
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2;
-// Space around the tree; the top leaves room for the title and toolbar.
+// Space around the tree inside the scroll area.
 const PAD_X = 32;
-const PAD_TOP = 196;
+const PAD_TOP = 28;
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -31,6 +32,13 @@ type Branch = {
   depth: number;
   spouses: DisplayNode[];
   kids: Branch[] | null; // null = closed (or no children)
+  /** Person ids of the parent card this branch hangs from (empty for the founders). */
+  parentIds: string[];
+  /**
+   * A second copy of a card already drawn elsewhere, e.g. cousins who married: the
+   * couple also appears under the spouse's parents, faded, without their children.
+   */
+  duplicate?: boolean;
 };
 
 function buildBranch(
@@ -39,9 +47,14 @@ function buildBranch(
   byNode: Map<string, DisplayNode>,
   isOpen: (n: DisplayNode) => boolean,
   seen: Set<string>,
+  parentIds: string[] = [],
 ): Branch | null {
   const node = byNode.get(nodeId);
-  if (!node || seen.has(nodeId)) return null; // cousins marrying: draw each card once
+  if (!node) return null;
+  if (seen.has(nodeId)) {
+    // Already drawn under another parent (cousins who married): show a faded copy here.
+    return depth > 0 ? { node, depth, spouses: [], kids: null, parentIds, duplicate: true } : null;
+  }
   seen.add(nodeId);
   const spouses = node.rels.spouses.map((s) => byNode.get(s)).filter((s): s is DisplayNode => Boolean(s));
   spouses.forEach((s) => seen.add(s.id));
@@ -52,6 +65,7 @@ function buildBranch(
       const i = spouses.findIndex((s) => child.rels.parents.includes(s.id));
       return i === -1 ? spouses.length : i;
     };
+    const memberIds = node.data.members.map((m) => m.id);
     kids = node.rels.children
       .map((c) => byNode.get(c))
       .filter((c): c is DisplayNode => Boolean(c))
@@ -61,10 +75,10 @@ function buildBranch(
           a.data.siblingOrder - b.data.siblingOrder ||
           a.data.name.localeCompare(b.data.name),
       )
-      .map((c) => buildBranch(c.id, depth + 1, byNode, isOpen, seen))
+      .map((c) => buildBranch(c.id, depth + 1, byNode, isOpen, seen, memberIds))
       .filter((b): b is Branch => Boolean(b));
   }
-  return { node, depth, spouses, kids };
+  return { node, depth, spouses, kids, parentIds };
 }
 
 type CardProps = {
@@ -73,21 +87,43 @@ type CardProps = {
   expanded: Set<string>;
   isRoot?: boolean;
   showToggle?: boolean;
+  /** Person ids of the parent card above, so their own child is shown on the left. */
+  parentIds?: string[];
+  duplicate?: boolean;
   onSelect: (id: string) => void;
   onToggle: (id: string) => void;
 };
 
-function Card({ node, selectedId, expanded, isRoot, showToggle = true, onSelect, onToggle }: CardProps) {
+function Card({
+  node,
+  selectedId,
+  expanded,
+  isRoot,
+  showToggle = true,
+  parentIds = [],
+  duplicate,
+  onSelect,
+  onToggle,
+}: CardProps) {
   const colour = generationColour(node.data.generation);
   const n = node.rels.children.length;
   const open = node.data.members.some((m) => expanded.has(m.id));
+  // Under a parent: their own child on the left, the spouse on the right.
+  const members = orderForParent(node.data.members, parentIds);
   return (
     <div
-      className={`fc-card${node.data.members.length > 1 ? " fc-couple-card" : ""}${isRoot ? " fc-root" : ""}`}
+      className={`fc-card${node.data.members.length > 1 ? " fc-couple-card" : ""}${isRoot ? " fc-root" : ""}${
+        duplicate ? " fc-duplicate" : ""
+      }`}
       style={{ background: colour, borderColor: colour, width: cardWidth(node) }}
     >
+      {duplicate && (
+        <span className="fc-dup-tag" title="This card is also shown in another branch, with their children">
+          Also shown
+        </span>
+      )}
       <div className="fc-members">
-        {node.data.members.map((m) => (
+        {members.map((m) => (
           <button
             type="button"
             key={m.id}
@@ -111,7 +147,7 @@ function Card({ node, selectedId, expanded, isRoot, showToggle = true, onSelect,
           </button>
         ))}
       </div>
-      {showToggle && n > 0 && (
+      {showToggle && !duplicate && n > 0 && (
         <button
           type="button"
           className={`fc-toggle${open ? " open" : ""}`}
@@ -125,7 +161,10 @@ function Card({ node, selectedId, expanded, isRoot, showToggle = true, onSelect,
   );
 }
 
-type BranchViewProps = Omit<CardProps, "node" | "isRoot" | "showToggle"> & { branch: Branch; isRoot?: boolean };
+type BranchViewProps = Omit<CardProps, "node" | "isRoot" | "showToggle" | "parentIds" | "duplicate"> & {
+  branch: Branch;
+  isRoot?: boolean;
+};
 
 /**
  * Children alternate direction: the founders' children are listed down the page,
@@ -135,7 +174,7 @@ function BranchView({ branch, isRoot, ...rest }: BranchViewProps) {
   const across = branch.depth % 2 === 1;
   const unit = (
     <div className="tree-unit">
-      <Card node={branch.node} isRoot={isRoot} {...rest} />
+      <Card node={branch.node} isRoot={isRoot} parentIds={branch.parentIds} duplicate={branch.duplicate} {...rest} />
       {branch.spouses.map((s) => (
         <div className="tree-spouse" key={s.id}>
           <span className="tree-spouse-line" aria-hidden="true" />
@@ -151,7 +190,11 @@ function BranchView({ branch, isRoot, ...rest }: BranchViewProps) {
       {unit}
       <div className={across ? "tree-kids-across" : "tree-kids-down"} style={{ "--pcw": `${parentW}px` } as CSSProperties}>
         {branch.kids.map((kid) => (
-          <div className="tree-kid" key={kid.node.id} style={{ "--cw": `${cardWidth(kid.node)}px` } as CSSProperties}>
+          <div
+            className={`tree-kid${kid.duplicate ? " dup" : ""}`}
+            key={kid.node.id}
+            style={{ "--cw": `${cardWidth(kid.node)}px` } as CSSProperties}
+          >
             <i className="tree-arrow" aria-hidden="true" />
             <BranchView branch={kid} {...rest} />
           </div>

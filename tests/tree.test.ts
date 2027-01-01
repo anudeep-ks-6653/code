@@ -138,3 +138,15 @@ test("display: true couples merge into one Father & Mother card; remarried peopl
   assert.deepEqual(founders.rels.children.sort(), [nodeOf.get("daughter"), "son"].sort());
   assert.deepEqual(byNode.get(nodeOf.get("daughter")!)!.rels.parents, [nodeOf.get("gm")]);
 });
+
+test("couple under a parent: that parent's child on the left, spouse on the right", async () => {
+  const { buildDisplayData, orderForParent } = await import("../src/lib/tree");
+  const people = [p("mum", { gender: "F" }), p("dad", { gender: "M" }), p("girl", { gender: "F" }), p("husband", { gender: "M" })];
+  const data = buildChartData(people, [L("mum", "girl"), L("dad", "girl")], [S("mum", "dad"), S("girl", "husband")]);
+  const { nodes, nodeOf } = buildDisplayData(data);
+  const couple = nodes.find((n) => n.id === nodeOf.get("girl"))!;
+  assert.deepEqual(couple.data.members.map((m) => m.id), ["husband", "girl"]); // default: husband first
+  assert.deepEqual(orderForParent(couple.data.members, ["mum", "dad"]).map((m) => m.id), ["girl", "husband"]);
+  const founders = nodes.find((n) => n.id === nodeOf.get("mum"))!;
+  assert.deepEqual(orderForParent(founders.data.members, []).map((m) => m.id), ["dad", "mum"]);
+});

@@ -90,6 +90,8 @@ export default function TreeView({ data, isAdmin }: { data: ChartPerson[]; isAdm
   return (
     <div className={`tree-layout${isAdmin ? "" : " no-panel"}`}>
       <div className="tree-area">
+        {/* Title and controls sit in their own strip, so they never cover the tree. */}
+        <div className="tree-head">
         <div className="tree-title">
           <span className="eyebrow">From the family chart</span>
           <h1>The family tree</h1>
@@ -146,16 +148,19 @@ export default function TreeView({ data, isAdmin }: { data: ChartPerson[]; isAdm
             ))}
           </datalist>
         </div>
-        <Legend />
-        <TreeCanvas
-          data={data}
-          rootId={rootId}
-          expanded={expanded}
-          selectedId={selected?.id ?? null}
-          onSelect={select}
-          onToggle={toggle}
-          focus={focus}
-        />
+        </div>
+        <div className="tree-stage">
+          <Legend />
+          <TreeCanvas
+            data={data}
+            rootId={rootId}
+            expanded={expanded}
+            selectedId={selected?.id ?? null}
+            onSelect={select}
+            onToggle={toggle}
+            focus={focus}
+          />
+        </div>
       </div>
       {/* Only admins get the details panel; viewers see the tree across the full width. */}
       {isAdmin && (
