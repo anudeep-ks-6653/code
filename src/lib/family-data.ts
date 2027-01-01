@@ -17,6 +17,7 @@ export async function loadFamily(conn: Db | Tx = db): Promise<{
         gender: person.gender,
         deceased: person.deceased,
         siblingOrder: person.siblingOrder,
+        notes: person.notes,
         deletedAt: person.deletedAt,
         version: person.version,
       })

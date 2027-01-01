@@ -80,3 +80,34 @@ test("in-laws: spouse's parents and siblings, children's spouses, siblings' spou
     "dil:daughter-in-law",
   ]);
 });
+
+test("tree opens from the founders; search opens the branches above a person", async () => {
+  const { familyRoots, branchesToOpen, rootFor } = await import("../src/lib/tree");
+  const people = [p("gp"), p("gm"), p("dad"), p("mum"), p("mumDad"), p("kid"), p("other")];
+  const links = [L("gp", "dad"), L("gm", "dad"), L("mumDad", "mum"), L("dad", "kid"), L("mum", "kid")];
+  const data = buildChartData(people, links, [S("gp", "gm"), S("dad", "mum")]);
+  const byId = new Map(data.map((d) => [d.id, d]));
+  const roots = familyRoots(byId);
+  assert.equal(roots[0].label.split(" & ").sort().join("&"), "gm&gp"); // biggest family first, as one couple
+  assert.equal(roots.length, 2); // gp&gm, and mum's father (mum married in, so she isn't a founder)
+  assert.deepEqual([...branchesToOpen("kid", byId)].sort(), ["dad", "gm", "gp", "mum", "mumDad"]);
+  assert.ok(["gp", "gm"].includes(rootFor("kid", byId, roots)));
+  assert.equal(rootFor("other", byId, roots), "other");
+});
+
+test("notes: on both sides of a relationship, never sent for removed people", () => {
+  const people = [p("a", { notes: "Teacher" }), p("b"), p("kid"), p("gone", { notes: "secret", deletedAt: new Date() }), p("gk")];
+  const links = [
+    { ...L("a", "kid"), notes: "Adopted 1990" },
+    L("kid", "gone"), L("gone", "gk"), // "gone" connects kid and gk, so shows as Unknown
+  ];
+  const partners = [{ ...S("a", "b"), notes: "Married 1975" }];
+  const byId = new Map(buildChartData(people, links, partners).map((d) => [d.id, d]));
+  assert.equal(byId.get("a")!.data.notes, "Teacher");
+  assert.equal(byId.get("a")!.data.spouseNotes.b, "Married 1975");
+  assert.equal(byId.get("b")!.data.spouseNotes.a, "Married 1975");
+  assert.equal(byId.get("kid")!.data.parentNotes.a, "Adopted 1990");
+  assert.equal(byId.get("a")!.data.childNotes.kid, "Adopted 1990");
+  assert.equal(byId.get("gone")!.data.placeholder, true);
+  assert.equal(byId.get("gone")!.data.notes, "");
+});

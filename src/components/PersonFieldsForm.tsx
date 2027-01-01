@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import type { Gender } from "@/db/schema";
 
-export type Fields = { name: string; gender: Gender; deceased: boolean };
+export type Fields = { name: string; gender: Gender; deceased: boolean; notes?: string };
 
 type Props = {
   initial?: Fields;
@@ -47,6 +47,17 @@ export default function PersonFieldsForm({ initial, submitLabel, onSubmit, onCan
         <input type="checkbox" checked={fields.deceased} onChange={(e) => update({ deceased: e.target.checked })} />
         Deceased
       </label>
+      <label htmlFor={`${uid}-notes`}>
+        Notes <span className="muted">(optional)</span>
+      </label>
+      <textarea
+        id={`${uid}-notes`}
+        rows={3}
+        maxLength={2000}
+        value={fields.notes ?? ""}
+        placeholder="Anything worth remembering — nickname, occupation, where they lived…"
+        onChange={(e) => update({ notes: e.target.value })}
+      />
     </>
   );
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { addFirstMember } from "@/actions/people";
-import type { ChartPerson } from "@/lib/tree";
+import { branchesToOpen, familyOf, familyRoots, rootFor, type ChartPerson } from "@/lib/tree";
 import FamilyChart from "./FamilyChart";
 import Legend from "./Legend";
 import PersonFieldsForm from "./PersonFieldsForm";
@@ -10,12 +10,80 @@ import PersonPanel from "./PersonPanel";
 
 export default function TreeView({ data, isAdmin }: { data: ChartPerson[]; isAdmin: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The tree opens from the top: only the founders show until a branch is opened.
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [rootChoice, setRootChoice] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [focus, setFocus] = useState<{ id: string } | null>(null);
   const byId = useMemo(() => new Map(data.map((p) => [p.id, p])), [data]);
+  const roots = useMemo(() => familyRoots(byId), [byId]);
+  const rootId = rootChoice && byId.has(rootChoice) ? rootChoice : roots[0]?.id ?? data[0]?.id ?? "";
+  const family = useMemo(() => (rootId ? familyOf(rootId, byId) : new Set<string>()), [rootId, byId]);
   const selected = selectedId ? byId.get(selectedId) ?? null : null;
   const stats = useMemo(() => {
     const real = data.filter((p) => !p.data.placeholder);
     return { people: real.length, generations: Math.max(0, ...real.map((p) => p.data.generation)) };
   }, [data]);
+  const searchOptions = useMemo(
+    () =>
+      data
+        .filter((p) => !p.data.placeholder)
+        .map((p) => ({ id: p.id, label: `${p.data.name} (gen ${p.data.generation})` }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [data],
+  );
+
+  // When someone is added, open the branches above them so they're visible straight away.
+  const [prevData, setPrevData] = useState(data);
+  if (prevData !== data) {
+    setPrevData(data);
+    const before = new Set(prevData.map((p) => p.id));
+    const added = data.filter((p) => !before.has(p.id));
+    if (added.length > 0) {
+      setExpanded((cur) => {
+        const next = new Set(cur);
+        added.forEach((p) => branchesToOpen(p.id, byId).forEach((id) => next.add(id)));
+        return next;
+      });
+    }
+  }
+
+  /** Select someone, opening their family and the branches above them if they're hidden. */
+  const select = useCallback(
+    (id: string, options?: { focus?: boolean }) => {
+      setSelectedId(id);
+      let moved = false;
+      if (!family.has(id)) {
+        setRootChoice(rootFor(id, byId, roots));
+        moved = true;
+      }
+      const needed = branchesToOpen(id, byId);
+      setExpanded((cur) => {
+        if ([...needed].every((n) => cur.has(n))) return cur;
+        const next = new Set(cur);
+        needed.forEach((n) => next.add(n));
+        return next;
+      });
+      if (options?.focus || moved) setFocus({ id });
+    },
+    [family, byId, roots],
+  );
+  // From the panel (a relative who may be out of view), glide to them too.
+  const selectAndFocus = useCallback((id: string) => select(id, { focus: true }), [select]);
+
+  /** Open or close one couple's children (both spouses share the same branch). */
+  const toggle = useCallback(
+    (id: string) => {
+      const couple = [id, ...(byId.get(id)?.rels.spouses ?? [])];
+      setExpanded((cur) => {
+        const next = new Set(cur);
+        if (cur.has(id)) couple.forEach((c) => next.delete(c));
+        else couple.forEach((c) => next.add(c));
+        return next;
+      });
+    },
+    [byId],
+  );
 
   if (data.length === 0) return <EmptyTree isAdmin={isAdmin} />;
 
@@ -30,14 +98,73 @@ export default function TreeView({ data, isAdmin }: { data: ChartPerson[]; isAdm
             {stats.generations === 1 ? "generation" : "generations"}
           </p>
         </div>
+        <div className="tree-toolbar" role="toolbar" aria-label="Tree controls">
+          <button type="button" onClick={() => setExpanded(new Set(data.map((p) => p.id)))}>
+            Expand all
+          </button>
+          <button type="button" onClick={() => setExpanded(new Set())}>
+            Collapse all
+          </button>
+          {roots.length > 1 && (
+            <label className="inline toolbar-select">
+              <span className="muted">Start from</span>
+              <select
+                value={roots.some((r) => r.id === rootId) ? rootId : ""}
+                onChange={(e) => {
+                  setRootChoice(e.target.value);
+                  setExpanded(new Set());
+                }}
+              >
+                {!roots.some((r) => r.id === rootId) && <option value="">{byId.get(rootId)?.data.name}</option>}
+                {roots.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <input
+            type="text"
+            className="tree-search"
+            list="tree-people"
+            placeholder="Search the family"
+            aria-label="Search the family"
+            value={search}
+            onChange={(e) => {
+              const value = e.target.value;
+              const match = searchOptions.find((o) => o.label === value);
+              if (match) {
+                select(match.id, { focus: true });
+                setSearch("");
+              } else setSearch(value);
+            }}
+          />
+          <datalist id="tree-people">
+            {searchOptions.map((o) => (
+              <option key={o.id} value={o.label} />
+            ))}
+          </datalist>
+        </div>
         <Legend />
-        <FamilyChart data={data} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
+        <FamilyChart
+          data={data}
+          rootId={rootId}
+          expanded={expanded}
+          selectedId={selected?.id ?? null}
+          onSelect={select}
+          onToggle={toggle}
+          focus={focus}
+        />
       </div>
       <aside className="side-panel" aria-label="Person details">
         {selected ? (
-          <PersonPanel key={selected.id} person={selected} byId={byId} isAdmin={isAdmin} onSelect={setSelectedId} />
+          <PersonPanel key={selected.id} person={selected} byId={byId} isAdmin={isAdmin} onSelect={selectAndFocus} />
         ) : (
-          <p className="muted">Tap a person to see their details. Drag to pan, pinch or scroll to zoom.</p>
+          <p className="muted">
+            Tap a person to see their details. Use <strong>＋ children</strong> on a card to open that branch. Drag to
+            pan, pinch or scroll to zoom.
+          </p>
         )}
       </aside>
     </div>

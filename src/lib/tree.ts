@@ -10,11 +10,12 @@ export type PersonRow = {
   gender: Gender;
   deceased: boolean;
   siblingOrder: number;
+  notes?: string | null;
   deletedAt: Date | null;
   version: number;
 };
-export type LinkRow = { parentId: string; childId: string; type: ParentType };
-export type PartnerRow = { personAId: string; personBId: string };
+export type LinkRow = { parentId: string; childId: string; type: ParentType; notes?: string | null };
+export type PartnerRow = { personAId: string; personBId: string; notes?: string | null };
 
 export type ChartPerson = {
   id: string;
@@ -29,6 +30,13 @@ export type ChartPerson = {
     placeholder: boolean;
     /** Relationship type to each parent, keyed by parent id. */
     parentTypes: Record<string, ParentType>;
+    notes: string;
+    /** Note on the link to each parent, keyed by parent id. */
+    parentNotes: Record<string, string>;
+    /** Note on the link to each child, keyed by child id. */
+    childNotes: Record<string, string>;
+    /** Note on the relationship with each spouse, keyed by spouse id. */
+    spouseNotes: Record<string, string>;
   };
   rels: { parents: string[]; spouses: string[]; children: string[] };
 };
@@ -255,6 +263,11 @@ export function buildChartData(people: PersonRow[], links: LinkRow[], partners: 
         version: p.version,
         placeholder: isPlaceholder,
         parentTypes: {},
+        // Removed people's notes are never sent to the browser either.
+        notes: isPlaceholder ? "" : (p.notes ?? ""),
+        parentNotes: {},
+        childNotes: {},
+        spouseNotes: {},
       },
       rels: { parents: [], spouses: [], children: [] },
     });
@@ -262,11 +275,19 @@ export function buildChartData(people: PersonRow[], links: LinkRow[], partners: 
   for (const l of visibleLinks) {
     byId.get(l.childId)!.rels.parents.push(l.parentId);
     byId.get(l.childId)!.data.parentTypes[l.parentId] = l.type;
+    if (l.notes) {
+      byId.get(l.childId)!.data.parentNotes[l.parentId] = l.notes;
+      byId.get(l.parentId)!.data.childNotes[l.childId] = l.notes;
+    }
     byId.get(l.parentId)!.rels.children.push(l.childId);
   }
   for (const p of visiblePartners) {
     byId.get(p.personAId)!.rels.spouses.push(p.personBId);
     byId.get(p.personBId)!.rels.spouses.push(p.personAId);
+    if (p.notes) {
+      byId.get(p.personAId)!.data.spouseNotes[p.personBId] = p.notes;
+      byId.get(p.personBId)!.data.spouseNotes[p.personAId] = p.notes;
+    }
   }
   for (const person of byId.values()) {
     person.rels.children.sort((a, b) => compareSiblings(byId.get(a)!.data, byId.get(b)!.data));
@@ -384,4 +405,74 @@ export function inLawsOf(personId: string, byId: Map<string, ChartPerson>): InLa
   return [...result.entries()]
     .map(([id, kind]) => ({ id, kind }))
     .sort((a, b) => order[a.kind] - order[b.kind] || byId.get(a.id)!.data.name.localeCompare(byId.get(b.id)!.data.name));
+}
+
+// ---------------------------------------------------------------------------
+// Opening the tree from the top (founders, branches, search)
+// ---------------------------------------------------------------------------
+
+/** Everyone below `rootId` (children, grandchildren…) plus their spouses, and the root's spouses. */
+export function familyOf(rootId: string, byId: Map<string, ChartPerson>): Set<string> {
+  const out = new Set<string>();
+  const stack = [rootId];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (out.has(id)) continue;
+    out.add(id);
+    const p = byId.get(id);
+    if (!p) continue;
+    p.rels.spouses.forEach((s) => out.add(s));
+    stack.push(...p.rels.children);
+  }
+  return out;
+}
+
+export type FamilyRoot = { id: string; label: string; size: number };
+
+/**
+ * Founding couples: people with no parents in the tree who have children and didn't
+ * marry into another family here. One entry
+ * per couple, largest family first (that one is where the tree opens by default).
+ */
+export function familyRoots(byId: Map<string, ChartPerson>): FamilyRoot[] {
+  const seen = new Set<string>();
+  const roots: FamilyRoot[] = [];
+  for (const p of byId.values()) {
+    if (p.data.placeholder || p.rels.parents.length > 0 || p.rels.children.length === 0 || seen.has(p.id)) continue;
+    // Someone who married into a family (their spouse has parents here) isn't a separate founder.
+    if (p.rels.spouses.some((s) => (byId.get(s)?.rels.parents.length ?? 0) > 0)) continue;
+    const founders = [p.id, ...p.rels.spouses.filter((s) => byId.get(s)?.rels.parents.length === 0)];
+    founders.forEach((f) => seen.add(f));
+    const names = founders.map((f) => byId.get(f)?.data.name ?? "Unknown");
+    roots.push({ id: p.id, label: names.join(" & "), size: familyOf(p.id, byId).size });
+  }
+  return roots.sort((a, b) => b.size - a.size || a.label.localeCompare(b.label));
+}
+
+/** The founder whose family includes `personId` (largest family wins), or the person themselves. */
+export function rootFor(personId: string, byId: Map<string, ChartPerson>, roots: FamilyRoot[]): string {
+  return roots.find((r) => familyOf(r.id, byId).has(personId))?.id ?? personId;
+}
+
+/**
+ * The people whose branches must be open for `personId` to be visible: every
+ * ancestor (and their spouses, who share the same children) plus, for someone who
+ * married in, their spouse's ancestors.
+ */
+export function branchesToOpen(personId: string, byId: Map<string, ChartPerson>): Set<string> {
+  const out = new Set<string>();
+  const visited = new Set<string>();
+  const start = [personId, ...(byId.get(personId)?.rels.spouses ?? [])];
+  const stack = start.flatMap((id) => byId.get(id)?.rels.parents ?? []);
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    out.add(id);
+    const p = byId.get(id);
+    if (!p) continue;
+    p.rels.spouses.forEach((s) => out.add(s));
+    stack.push(...p.rels.parents);
+  }
+  return out;
 }

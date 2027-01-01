@@ -3,7 +3,7 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import type { Tx } from "@/db";
+import { db, type Tx } from "@/db";
 import { parentChild, partnership, person } from "@/db/schema";
 import { assertAdmin } from "@/lib/auth";
 import { loadFamily, withTreeLock } from "@/lib/family-data";
@@ -13,12 +13,21 @@ import { checkNewParentLink, orderPair, type LinkRow } from "@/lib/tree";
 const STALE = "Someone else changed this person. Reload the page before saving.";
 
 const id = z.uuid({ message: "Unknown person." });
+const MAX_NOTES = 2000;
+/** Optional free-text notes: trimmed, blank saved as no note. */
+const notesField = z
+  .string()
+  .max(MAX_NOTES, `Notes can be at most ${MAX_NOTES} characters.`)
+  .optional()
+  .transform((v) => (v?.trim() ? v.trim() : null));
+
 const personFields = z.object({
   name: z.string().trim().min(1, "Name is required.").max(200, "Name is too long."),
   gender: z.enum(["M", "F", "U"]),
   deceased: z.boolean(),
+  notes: notesField,
 });
-export type PersonFields = z.infer<typeof personFields>;
+export type PersonFields = z.input<typeof personFields>;
 
 async function requireActivePerson(tx: Tx, personId: string) {
   const [row] = await tx.select().from(person).where(and(eq(person.id, personId), isNull(person.deletedAt)));
@@ -173,6 +182,7 @@ export async function updatePerson(input: z.input<typeof updateSchema>): Promise
           name: v.name,
           gender: v.gender,
           deceased: v.deceased,
+          notes: v.notes,
           version: sql`${person.version} + 1`,
           updatedAt: new Date(),
         })
@@ -326,6 +336,41 @@ export async function reorderChildren(input: { parentId: string; childIds: strin
           .where(eq(person.id, v.childIds[i]));
       }
     });
+    refresh();
+  });
+}
+
+/** Saves (or clears) the note on a spouse relationship. */
+export async function setPartnershipNotes(input: { a: string; b: string; notes: string }): Promise<ActionResult> {
+  return run(async () => {
+    await assertAdmin();
+    const v = z.object({ a: id, b: id, notes: notesField }).parse(input);
+    const [personAId, personBId] = orderPair(v.a, v.b);
+    const updated = await db
+      .update(partnership)
+      .set({ notes: v.notes })
+      .where(and(eq(partnership.personAId, personAId), eq(partnership.personBId, personBId)))
+      .returning({ a: partnership.personAId });
+    if (updated.length === 0) throw new UserError("They're no longer spouses in the tree. Reload the page.");
+    refresh();
+  });
+}
+
+/** Saves (or clears) the note on a parent–child relationship. */
+export async function setParentLinkNotes(input: {
+  parentId: string;
+  childId: string;
+  notes: string;
+}): Promise<ActionResult> {
+  return run(async () => {
+    await assertAdmin();
+    const v = z.object({ parentId: id, childId: id, notes: notesField }).parse(input);
+    const updated = await db
+      .update(parentChild)
+      .set({ notes: v.notes })
+      .where(and(eq(parentChild.parentId, v.parentId), eq(parentChild.childId, v.childId)))
+      .returning({ p: parentChild.parentId });
+    if (updated.length === 0) throw new UserError("That parent link no longer exists. Reload the page.");
     refresh();
   });
 }

@@ -6,7 +6,9 @@ import {
   removeParentLink,
   removePartnership,
   removePerson,
+  setParentLinkNotes,
   setParentType,
+  setPartnershipNotes,
   updatePerson,
 } from "@/actions/people";
 import type { ParentType } from "@/db/schema";
@@ -76,6 +78,7 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
         Generation {d.generation} · {GENDER_LABEL[d.gender]}
         {d.deceased ? " · Deceased" : ""}
       </p>
+      {d.notes && mode !== "edit" && <p className="note person-note">{d.notes}</p>}
 
       {error && (
         <p className="error" role="alert">
@@ -111,6 +114,12 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
                     unlinkParent: (parentId) => act(() => removeParentLink({ parentId, childId: person.id })),
                     unlinkChild: (childId) => act(() => removeParentLink({ parentId: person.id, childId })),
                     unlinkPartner: (otherId) => act(() => removePartnership({ a: person.id, b: otherId })),
+                    saveParentNote: (parentId, notes) =>
+                      act(() => setParentLinkNotes({ parentId, childId: person.id, notes })),
+                    saveChildNote: (childId, notes) =>
+                      act(() => setParentLinkNotes({ parentId: person.id, childId, notes })),
+                    saveSpouseNote: (spouseId, notes) =>
+                      act(() => setPartnershipNotes({ a: person.id, b: spouseId, notes })),
                   }
                 : undefined
             }
@@ -120,7 +129,7 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
 
       {mode === "edit" && (
         <PersonFieldsForm
-          initial={{ name: d.name, gender: d.gender, deceased: d.deceased }}
+          initial={{ name: d.name, gender: d.gender, deceased: d.deceased, notes: d.notes }}
           submitLabel="Save"
           onCancel={back}
           onSubmit={(f) => act(() => updatePerson({ ...f, id: person.id, version: d.version }), back)}
@@ -194,6 +203,9 @@ export default function PersonPanel({ person, byId, isAdmin, onSelect }: Props) 
 
 type AdminLinkActions = {
   busy: boolean;
+  saveParentNote: (parentId: string, notes: string) => Promise<boolean>;
+  saveChildNote: (childId: string, notes: string) => Promise<boolean>;
+  saveSpouseNote: (spouseId: string, notes: string) => Promise<boolean>;
   setType: (parentId: string, type: ParentType) => void;
   unlinkParent: (parentId: string) => void;
   unlinkChild: (childId: string) => void;
@@ -270,20 +282,40 @@ function RelativeLists({
               ))}
             </select>
             {unlink(() => admin.unlinkParent(id), `Unlink ${name(id)} as parent`)}
+            <NoteLine
+              note={person.data.parentNotes[id]}
+              what={`${name(id)} as parent`}
+              onSave={(n) => admin.saveParentNote(id, n)}
+            />
           </>
         ) : (
-          type !== "birth" && <span className="muted"> ({TYPE_LABEL[type].toLowerCase()})</span>
+          <>
+            {type !== "birth" && <span className="muted"> ({TYPE_LABEL[type].toLowerCase()})</span>}
+            <NoteLine note={person.data.parentNotes[id]} what="" />
+          </>
         );
       })}
       {section(person.rels.spouses.length > 1 ? "Spouses" : "Spouse", person.rels.spouses, (id) => (
         <>
           <span className="muted"> ({spouseLabel(id).toLowerCase()})</span>
           {admin && unlink(() => admin.unlinkPartner(id), `Unlink ${spouseLabel(id).toLowerCase()} ${name(id)}`)}
+          <NoteLine
+            note={person.data.spouseNotes[id]}
+            what={`the relationship with ${name(id)}`}
+            onSave={admin ? (n) => admin.saveSpouseNote(id, n) : undefined}
+          />
         </>
       ))}
-      {section("Children", person.rels.children, (id) =>
-        admin ? unlink(() => admin.unlinkChild(id), `Unlink child ${name(id)}`) : null,
-      )}
+      {section("Children", person.rels.children, (id) => (
+        <>
+          {admin && unlink(() => admin.unlinkChild(id), `Unlink child ${name(id)}`)}
+          <NoteLine
+            note={person.data.childNotes[id]}
+            what={`${name(id)} as child`}
+            onSave={admin ? (n) => admin.saveChildNote(id, n) : undefined}
+          />
+        </>
+      ))}
       {section(
         "In-laws",
         inLaws.map((x) => x.id),
@@ -497,5 +529,77 @@ function AddRelativeForm({
         </button>
       </div>
     </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+/**
+ * A relationship note under a relative's name. Everyone sees the note; admins
+ * (when `onSave` is given) can add, edit or clear it in place.
+ */
+function NoteLine({
+  note,
+  what,
+  onSave,
+}: {
+  note?: string;
+  what: string;
+  onSave?: (notes: string) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(note ?? "");
+  const [saving, setSaving] = useState(false);
+
+  if (editing && onSave) {
+    return (
+      <div className="note-editor">
+        <textarea
+          rows={2}
+          maxLength={2000}
+          value={draft}
+          autoFocus
+          aria-label={`Note about ${what}`}
+          placeholder="e.g. Married 1975 in Chennai"
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <div className="row">
+          <button
+            type="button"
+            className="primary"
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              const ok = await onSave(draft);
+              setSaving(false);
+              if (ok) setEditing(false);
+            }}
+          >
+            {saving ? "Saving…" : "Save note"}
+          </button>
+          <button type="button" disabled={saving} onClick={() => setEditing(false)}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {note && <span className="note rel-note">{note}</span>}
+      {onSave && (
+        <button
+          type="button"
+          className="link note-link"
+          onClick={() => {
+            setDraft(note ?? "");
+            setEditing(true);
+          }}
+        >
+          {note ? "Edit note" : "+ Note"}
+        </button>
+      )}
+    </>
   );
 }

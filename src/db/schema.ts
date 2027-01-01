@@ -22,6 +22,7 @@ export const person = pgTable("person", {
   gender: genderEnum("gender").notNull().default("U"),
   deceased: boolean("deceased").notNull().default(false),
   siblingOrder: integer("sibling_order").notNull().default(0),
+  notes: text("notes"),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   // Bumped on every edit so a second admin saving stale data is asked to reload.
   version: integer("version").notNull().default(1),
@@ -39,6 +40,7 @@ export const parentChild = pgTable(
       .notNull()
       .references(() => person.id, { onDelete: "cascade" }),
     type: parentTypeEnum("type").notNull().default("birth"),
+    notes: text("notes"),
   },
   (t) => [
     primaryKey({ columns: [t.parentId, t.childId] }),
@@ -57,6 +59,7 @@ export const partnership = pgTable(
     personBId: uuid("person_b_id")
       .notNull()
       .references(() => person.id, { onDelete: "cascade" }),
+    notes: text("notes"),
   },
   (t) => [
     primaryKey({ columns: [t.personAId, t.personBId] }),

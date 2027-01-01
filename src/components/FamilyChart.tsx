@@ -14,11 +14,22 @@ function initials(name: string) {
   return letters.toUpperCase();
 }
 
-function cardHtml(d: TreeDatum, selectedId: string | null) {
+function toggleChip(d: TreeDatum, expanded: Set<string>) {
+  const p = d.data as unknown as ChartPerson;
+  const n = p.rels.children.length;
+  if (n === 0 || (d as { is_ancestry?: boolean }).is_ancestry) return "";
+  const open = expanded.has(p.id);
+  const label = open ? "− Hide" : `＋ ${n} ${n === 1 ? "child" : "children"}`;
+  const aria = open ? "Hide children" : `Show ${n} ${n === 1 ? "child" : "children"}`;
+  return `<button type="button" class="fc-toggle${open ? " open" : ""}" data-toggle="1" aria-label="${aria}" aria-expanded="${open}">${label}</button>`;
+}
+
+function cardHtml(d: TreeDatum, selectedId: string | null, expanded: Set<string>) {
   const p = d.data as unknown as ChartPerson;
   const selected = p.id === selectedId ? " fc-selected" : "";
+  const chip = toggleChip(d, expanded);
   if (p.data.placeholder) {
-    return `<div class="card-inner fc-card fc-placeholder${selected}"><div class="fc-avatar">?</div><div class="fc-text"><div class="fc-name">Unknown</div><div class="fc-meta">Generation ${p.data.generation}</div></div></div>`;
+    return `<div class="card-inner fc-card fc-placeholder${selected}"><div class="fc-avatar">?</div><div class="fc-text"><div class="fc-name">Unknown</div><div class="fc-meta"><span>Gen ${p.data.generation}</span>${chip}</div></div></div>`;
   }
   const genColour = generationColour(p.data.generation);
   // Deceased: grey fill, generation-coloured border and a dagger, so colour isn't the only clue.
@@ -29,10 +40,12 @@ function cardHtml(d: TreeDatum, selectedId: string | null) {
     <div class="fc-avatar" aria-hidden="true">${escapeHtml(initials(p.data.name))}</div>
     <div class="fc-text">
       <div class="fc-name">${escapeHtml(p.data.name)}${dagger}</div>
-      <div class="fc-meta">Generation ${p.data.generation}</div>
+      <div class="fc-meta"><span>Gen ${p.data.generation}</span>${chip}</div>
     </div>
   </div>`;
 }
+
+type HierarchyNode = { data: { id: string }; children?: HierarchyNode[]; each: (fn: (n: HierarchyNode) => void) => void };
 
 const TRANSITION_MS = 600;
 const ARROW_ID = "fc-generation-arrow";
@@ -171,20 +184,32 @@ function drawCouples(svg: SVGElement, nodes: TreeNode[], transitionMs: number) {
 
 type Props = {
   data: ChartPerson[];
+  /** The founder the tree opens from. */
+  rootId: string;
+  /** People whose children are shown. Everyone else's branch stays closed. */
+  expanded: Set<string>;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onToggle: (id: string) => void;
+  /** Glide the view to this person (after any branches open). A new object re-triggers it. */
+  focus?: { id: string } | null;
 };
 
-export default function FamilyChart({ data, selectedId, onSelect }: Props) {
+export default function FamilyChart({ data, rootId, expanded, selectedId, onSelect, onToggle, focus }: Props) {
   const contRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
   const selectedRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
+  const onToggleRef = useRef(onToggle);
   const dataRef = useRef(data);
+  const rootRef = useRef(rootId);
+  const expandedRef = useRef(expanded);
+  const f3Ref = useRef<typeof import("family-chart") | null>(null);
 
   useEffect(() => {
     onSelectRef.current = onSelect;
-  }, [onSelect]);
+    onToggleRef.current = onToggle;
+  }, [onSelect, onToggle]);
 
   // Create the chart once (family-chart touches the DOM, so load it in the browser only).
   useEffect(() => {
@@ -193,19 +218,30 @@ export default function FamilyChart({ data, selectedId, onSelect }: Props) {
     (async () => {
       const f3 = await import("family-chart");
       if (cancelled || !cont) return;
+      f3Ref.current = f3;
       const chart = f3
         .createChart(cont, dataRef.current as unknown as Data)
         .setTransitionTime(TRANSITION_MS)
         .setCardXSpacing(260)
         .setCardYSpacing(140)
         .setSingleParentEmptyCard(false)
-        .setShowSiblingsOfMain(true)
         // Siblings appear left to right in the order admins set.
         .setSortChildrenFunction((a, b) => {
           const x = (a as unknown as ChartPerson).data;
           const y = (b as unknown as ChartPerson).data;
           return x.siblingOrder - y.siblingOrder || x.name.localeCompare(y.name);
         })
+        // The tree opens downwards from the founder: no ancestors above, and only
+        // the branches that have been opened.
+        .setModifyTreeHierarchy(((root: HierarchyNode, isAncestry: boolean) => {
+          if (isAncestry) {
+            root.children = undefined;
+            return;
+          }
+          root.each((node) => {
+            if (!expandedRef.current.has(node.data.id)) node.children = undefined;
+          });
+        }) as never)
         // New lines are created on every redraw, so mark them each time.
         .setAfterUpdate((props?: { initial?: boolean; transition_time?: number }) => {
           markGenerationLinks(chart.svg);
@@ -217,13 +253,14 @@ export default function FamilyChart({ data, selectedId, onSelect }: Props) {
       chart
         .setCardHtml()
         .setCardDim({ w: CARD_W, h: CARD_H })
-        .setCardInnerHtmlCreator((d: TreeDatum) => cardHtml(d, selectedRef.current))
-        .setOnCardClick((_e: MouseEvent, d: TreeDatum) => {
+        .setCardInnerHtmlCreator((d: TreeDatum) => cardHtml(d, selectedRef.current, expandedRef.current))
+        .setOnCardClick((e: MouseEvent, d: TreeDatum) => {
           const id = (d.data as unknown as ChartPerson).id;
-          chart.updateMainId(id);
-          chart.updateTree({});
-          onSelectRef.current(id);
+          // The chip opens or closes the branch; anywhere else on the card shows details.
+          if ((e.target as Element | null)?.closest?.("[data-toggle]")) onToggleRef.current(id);
+          else onSelectRef.current(id);
         });
+      chart.updateMainId(rootRef.current);
       chart.updateTree({ initial: true });
       chartRef.current = chart;
     })();
@@ -234,17 +271,54 @@ export default function FamilyChart({ data, selectedId, onSelect }: Props) {
     };
   }, []);
 
-  // Redraw when the server sends new data, keeping the current main person if they still exist.
+  // Redraw when the server sends new data.
   useEffect(() => {
     dataRef.current = data;
     const chart = chartRef.current;
     if (!chart) return;
-    const mainId = chart.getMainDatum()?.id;
     chart.updateData(data as unknown as Data);
-    const keep = mainId && data.some((p) => p.id === mainId) ? mainId : data[0]?.id;
-    if (keep) chart.updateMainId(keep);
+    chart.updateMainId(rootRef.current);
     chart.updateTree({ tree_position: "inherit" });
   }, [data]);
+
+  // Opening from a different founding family: re-fit the view.
+  useEffect(() => {
+    if (rootRef.current === rootId) return;
+    rootRef.current = rootId;
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.updateMainId(rootId);
+    chart.updateTree({ tree_position: "fit" });
+  }, [rootId]);
+
+  // Opening or closing a branch.
+  useEffect(() => {
+    if (expandedRef.current === expanded) return;
+    expandedRef.current = expanded;
+    chartRef.current?.updateTree({ tree_position: "inherit" });
+  }, [expanded]);
+
+  // Centre on a person found by search, once the tree has finished moving.
+  useEffect(() => {
+    if (!focus) return;
+    const timer = setTimeout(() => {
+      const chart = chartRef.current;
+      const f3 = f3Ref.current;
+      const datum = chart?.store.getTreeDatum(focus.id);
+      if (!chart || !f3 || !datum) return;
+      const svg = chart.svg;
+      const k = f3.handlers.getCurrentZoom(svg).k || 1;
+      // cardToMiddle doesn't scale y by the zoom level, so pass y pre-scaled.
+      f3.handlers.cardToMiddle({
+        datum: { ...datum, y: datum.y * k },
+        svg,
+        svg_dim: svg.getBoundingClientRect(),
+        scale: k,
+        transition_time: 500,
+      });
+    }, TRANSITION_MS + 80);
+    return () => clearTimeout(timer);
+  }, [focus]);
 
   // Re-render cards so the selected outline follows the selection.
   useEffect(() => {
